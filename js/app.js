@@ -765,10 +765,10 @@ const itensOf = (o) => (Array.isArray(o.itens) && o.itens.length ? o.itens : o.s
 const subtotalOrc = (o) => sum(itensOf(o), (i) => (Number(i.qtd) || 0) * (Number(i.unit) || 0));
 // taxa de urgência: percentual sobre o valor do serviço (antes do desconto)
 const URG_CONDS = [
-  { id: "reduzida", nome: "Antecedência reduzida", desc: "3 a 5 dias antes do prazo normal", sug: [20, 30], quando: "Exige apenas uma reorganização leve da agenda." },
-  { id: "apertado", nome: "Prazo apertado", desc: "entrega em 24h a 48h", sug: [40, 50], quando: "Exige prioridade imediata e pausa em outras demandas." },
-  { id: "mesmodia", nome: "Mesmo dia", desc: "entrega em poucas horas", sug: [70, 100], quando: "Exige foco exclusivo e altera toda a rotina do dia." },
-  { id: "fora", nome: "Fora do horário comercial", desc: "noites, fins de semana ou feriados", sug: [50, 100], quando: "Compensa o período de descanso (lógica de horas extras)." },
+  { id: "reduzida", nome: "Antecedência reduzida", desc: "3 a 5 dias antes do prazo normal", sug: [20, 30], texto: "Entrega solicitada com antecedência reduzida em relação ao prazo padrão.", quando: "Exige apenas uma reorganização leve da agenda." },
+  { id: "apertado", nome: "Prazo apertado", desc: "entrega em 24h a 48h", sug: [40, 50], texto: "Entrega solicitada em caráter prioritário, no prazo de 24 a 48 horas.", quando: "Exige prioridade imediata e pausa em outras demandas." },
+  { id: "mesmodia", nome: "Mesmo dia", desc: "entrega em poucas horas", sug: [70, 100], texto: "Entrega solicitada para o mesmo dia, com dedicação exclusiva à demanda.", quando: "Exige foco exclusivo e altera toda a rotina do dia." },
+  { id: "fora", nome: "Fora do horário comercial", desc: "noites, fins de semana ou feriados", sug: [50, 100], texto: "Produção realizada fora do horário comercial (noites, fins de semana ou feriados).", quando: "Compensa o período de descanso (lógica de horas extras)." },
 ];
 const URG_PCTS = [20, 30, 40, 50, 70, 100];
 const urgCond = (o) => URG_CONDS.find((c) => c.id === o.urgencia?.cond);
@@ -812,7 +812,7 @@ function propostaTxt(o) {
     const c = urgCond(o);
     L.push(`🧾 *Valor do serviço:* ${money(subtotalOrc(o))}`);
     L.push(`⚡ *Taxa de urgência (+${o.urgencia.pct}%):* ${money(tx)}`);
-    const motivo = [c ? `${c.nome} (${c.desc}).` : "", `${(o.urgencia.prazo_padrao || "").trim() ? `Nosso prazo padrão é de ${o.urgencia.prazo_padrao.trim()} para produção, seguindo a distribuição em nossa agenda. ` : ""}Devido à urgência, é cobrado adicional.`].filter(Boolean).join(" ");
+    const motivo = [c ? c.texto : "", `${(o.urgencia.prazo_padrao || "").trim() ? `Nosso prazo padrão é de ${o.urgencia.prazo_padrao.trim()} para produção, seguindo a distribuição em nossa agenda. ` : ""}Devido à urgência, é cobrado adicional.`].filter(Boolean).join(" ");
     if (motivo) L.push(motivo);
     L.push("");
   }
