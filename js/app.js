@@ -1107,20 +1107,102 @@ function tabelaConv(rk, titulo, lim = 6) {
     ${rk.length > lim ? `<p class="muted small">+ ${rk.length - lim} outro(s) no relatório.</p>` : ""}` : '<p class="muted small">Nenhuma proposta enviada no período.</p>';
 }
 function planilhaRelOrc() {
-  const { per, env, motivos, servs, cats, insts, cursos } = dadosRelOrc();
-  const rk = (nome, titulo, lista) => { const f = xFolha(nome); f.congelar = 1; xTabela(f, 1, 0, [{ t: titulo, w: 34 }, { t: "Enviadas", type: "int", soma: 1 }, { t: "Aceitas", type: "int", soma: 1 }, { t: "Recusadas / sem retorno", type: "int", soma: 1 }, { t: "Conversão (%)", type: "int" }, { t: "Valor orçado", type: "money", soma: 1 }, { t: "Valor aceito", type: "money", soma: 1 }], lista.map((x) => [x.k, x.e, x.a, x.r, pct(x.a, x.e), x.v, x.va])); return f; };
-  const mot = xFolha("Motivos de perda"); mot.congelar = 1;
-  xTabela(mot, 1, 0, [{ t: "Motivo", w: 32 }, { t: "Propostas", type: "int", soma: 1 }, { t: "Valor perdido", type: "money", soma: 1 }], motivos.map((x) => [x.k, x.n, x.v]));
-  const det = xFolha("Propostas do período"); det.congelar = 1;
-  xTabela(det, 1, 0, [{ t: "Nº" }, { t: "Envio", type: "date" }, { t: "Cliente", w: 22 }, { t: "Serviço", w: 32 }, { t: "Tipo", w: 20 }, { t: "Instituição", w: 22 }, { t: "Curso", w: 20 }, { t: "Situação", w: 16 }, { t: "Motivo da perda", w: 26 }, { t: "Valor", type: "money", soma: 1 }],
-    env.slice().sort((a, b) => dataEnvio(a).localeCompare(dataEnvio(b))).map((o) => [o.numero || "", dataEnvio(o), o.cliente || "", tituloOrc(o), catServ(tituloOrc(o)), instDoOrc(o), cursoDoOrc(o), o.status || "", o.motivo_perda || "", totalOrc(o)]));
-  const folhas = [rk("Serviços", "Serviço", servs), rk("Tipos de serviço", "Tipo", cats), rk("Instituições", "Instituição", insts), rk("Cursos", "Curso", cursos), mot, det];
+  const { per, env, ace, tempos, motivos, servs, cats, insts, cursos } = dadosRelOrc();
+  const por = (st) => env.filter((o) => o.status === st);
+  const rec = por("Recusado"), sem = por("Sem retorno"), agu = por("Enviado");
+  const vEnv = sum(env, totalOrc), vAce = sum(ace, totalOrc), vPerd = sum(rec, totalOrc) + sum(sem, totalOrc);
+  const tempoMed = tempos.length ? Math.round(tempos.reduce((s, x) => s + x, 0) / tempos.length) : null;
+  const descontos = sum(ace, (o) => Number(o.desconto) || 0);
+  const BASE = "Base dos gráficos";
+  // ---- base dos gráficos
+  const gFunil = [["Enviadas", env.length], ["Aceitas", ace.length], ["Recusadas", rec.length], ["Sem retorno", sem.length], ["Aguardando", agu.length]];
+  const ms = env.map((o) => dataEnvio(o).slice(0, 7)).filter(Boolean).sort();
+  const chaves = [];
+  if (ms.length) { const ini = per.tudo ? ms[0] : per.de.slice(0, 7), fim = per.tudo ? ms[ms.length - 1] : per.ate.slice(0, 7); for (let m = ini; m <= fim; m = addMes(m, 1)) chaves.push(m); }
+  let gMes = chaves.map((m) => { const e = env.filter((o) => dataEnvio(o).startsWith(m)); return [mesCurto(m), e.length, e.filter((o) => o.status === "Aceito").length]; });
+  if (!gMes.length) gMes = [["Sem propostas", 0, 0]];
+  let gTipo = cats.filter((x) => !x.sem).slice(0, 8).map((x) => [x.k, pct(x.a, x.e)]);
+  if (!gTipo.length) gTipo = [["Sem propostas", 0]];
+  let gMot = motivos.map((x) => [x.k, x.n]);
+  if (!gMot.length) gMot = [["Nenhuma recusa no período", 0]];
+  const base = xFolha(BASE, { tab: "7A8094" });
+  base.set(1, 0, "Dados usados nos gráficos do Dashboard (atualizados a cada relatório gerado).", XS.note); base.row(1, 22);
+  const tb = (c0, cols, rows) => xTabela(base, 3, c0, cols, rows, { totais: false, filtro: false });
+  tb(0, [{ t: "Etapa", w: 16 }, { t: "Propostas", type: "int" }], gFunil);
+  tb(3, [{ t: "Mês" }, { t: "Enviadas", type: "int" }, { t: "Aceitas", type: "int" }], gMes);
+  tb(7, [{ t: "Tipo de serviço", w: 30 }, { t: "Conversão (%)", type: "int" }], gTipo);
+  tb(10, [{ t: "Motivo", w: 30 }, { t: "Propostas", type: "int" }], gMot);
+  base.widths[2] = 3; base.widths[6] = 3; base.widths[9] = 3;
+  // ---- dashboard
+  const dash = xFolha("Dashboard");
+  dash.widths = [2.5, 13, 13, 13, 2.5, 13, 13, 13, 2.5, 13, 13, 13, 2.5, 14, 14, 19, 2.5];
+  dash.row(1, 40); dash.set(1, 1, "Relatório de propostas · Assessoria", XS.title);
+  dash.row(2, 20); dash.set(2, 1, `Período (data de envio): ${per.tudo ? "todo o período" : `${fmtDateFull(per.de)} a ${fmtDateFull(per.ate)}`}   ·   Gerado em ${new Date().toLocaleString("pt-BR")}`, XS.sub);
+  dash.row(3, 12);
+  const card = (r, c, label, valor, tipo, sub) => {
+    dash.row(r, 20); dash.row(r + 1, 32); dash.row(r + 2, 20);
+    [[XS.kLabel, label.toUpperCase()], [tipo === "money" ? XS.kMoney : XS.kInt, valor], [XS.kSub, sub || ""]].forEach(([s, v], k) => {
+      for (let j = 0; j < 3; j++) dash.set(r + k, c + j, j ? "" : v, s);
+      dash.merge(r + k, c, r + k, c + 2);
+    });
+  };
+  card(4, 1, "Propostas enviadas", env.length, "int", `${money(vEnv)} orçados`);
+  card(4, 5, "Taxa de conversão", `${pct(ace.length, env.length)}%`, "txt", `${ace.length} aceita(s) · ${pct(vAce, vEnv)}% do valor orçado`);
+  card(4, 9, "Valor fechado", vAce, "money", `ticket médio ${money(ace.length ? vAce / ace.length : 0)}`);
+  card(4, 13, "Valor perdido", vPerd, "money", `${rec.length} recusada(s) · ${sem.length} sem retorno`);
+  dash.row(7, 12);
+  card(8, 1, "Aguardando resposta", agu.length, "int", `${money(sum(agu, totalOrc))} em negociação`);
+  card(8, 5, "Tempo até o aceite", tempoMed === null ? "—" : `${tempoMed} dia${tempoMed === 1 ? "" : "s"}`, "txt", "média entre envio e aceite");
+  const top = servs.find((x) => !x.sem), topInst = insts.find((x) => !x.sem);
+  card(8, 9, "Serviço mais orçado", top ? `${top.e} proposta${top.e === 1 ? "" : "s"}` : "—", "txt", top ? `${top.k} · ${pct(top.a, top.e)}% de conversão` : "");
+  card(8, 13, "Descontos concedidos", descontos, "money", topInst ? `instituição líder: ${topInst.k}` : "nas propostas aceitas");
+  dash.row(11, 14);
+  const secao = (r, t) => { dash.row(r, 26); dash.set(r, 1, t, XS.section); for (let c = 2; c <= 15; c++) dash.set(r, c, "", XS.section); };
+  secao(12, "Gráficos");
+  const G = (titulo, tipo, de, ate, catCol, r1, cats, series, extra = {}) => dash.graficos.push({ titulo, tipo, de, ate, folha: BASE, catCol, r1, cats, series, ...extra });
+  G("Funil das propostas", "barra", [14, 1], [31, 7], "A", 4, gFunil.map((x) => x[0]), [{ nome: "Propostas", col: "B", vals: gFunil.map((x) => x[1]), cor: XC.roxo, cores: [XC.roxo, XC.verde, "E06A6A", "E08A1E", XC.roxo2] }]);
+  G("Enviadas x aceitas por mês", "coluna", [14, 9], [31, 15], "D", 4, gMes.map((x) => x[0]), [{ nome: "Enviadas", col: "E", vals: gMes.map((x) => x[1]), cor: XC.roxo3 }, { nome: "Aceitas", col: "F", vals: gMes.map((x) => x[2]), cor: XC.verde }]);
+  G("Conversão por tipo de serviço (%)", "barra", [33, 1], [50, 7], "H", 4, gTipo.map((x) => x[0]), [{ nome: "Conversão (%)", col: "I", vals: gTipo.map((x) => x[1]), cor: XC.roxo2 }], { fmt: "0&quot;%&quot;" });
+  G("Por que perdemos", "rosca", [33, 9], [50, 15], "K", 4, gMot.map((x) => x[0]), [{ nome: "Propostas", col: "L", vals: gMot.map((x) => x[1]) }], { pct: true });
+  for (let r = 13; r <= 51; r++) dash.row(r, 18);
+  // propostas aguardando resposta (para retorno)
+  secao(52, "Propostas aguardando resposta · fazer retorno");
+  dash.row(53, 10);
+  const put = (r, c1, c2, v, s) => { for (let c = c1; c <= c2; c++) dash.set(r, c, c === c1 ? v : "", s); if (c2 > c1) dash.merge(r, c1, r, c2); };
+  const spans = [[1, 2], [3, 7], [9, 11], [13, 13], [14, 14], [15, 15]];
+  ["Nº", "Cliente", "Serviço", "Enviada em", "Valor", "Situação"].forEach((h, i) => put(54, spans[i][0], spans[i][1] + (i === 1 || i === 2 ? 1 : 0), h, XS.header));
+  dash.row(54, 28);
+  const pend = agu.slice().sort((a, b) => dataEnvio(a).localeCompare(dataEnvio(b)));
+  if (pend.length) pend.slice(0, 30).forEach((o, i) => {
+    const r = 55 + i, z = i % 2 ? 4 : 0, d = diasDesde(o.enviado_em || o.created_at);
+    dash.row(r, 22);
+    put(r, 1, 2, o.numero || "", XS.text + z); put(r, 3, 8, o.cliente || "", XS.text + z); put(r, 9, 12, tituloOrc(o), XS.text + z);
+    put(r, 13, 13, xSerial(dataEnvio(o)), XS.date + z); put(r, 14, 14, totalOrc(o), XS.money + z);
+    put(r, 15, 15, `Há ${d} dia${d === 1 ? "" : "s"}`, (d >= 3 ? XS.bad : XS.warn) + (z ? 3 : 0));
+  });
+  else { dash.row(55, 22); put(55, 1, 15, "Nenhuma proposta aguardando resposta neste período.", XS.text); }
+  // ---- abas de dados
+  const aba = (nome, cols, rows, opts = {}) => { const f = xFolha(nome); f.congelar = 1; xTabela(f, 1, 0, cols, rows, opts); return f; };
+  const colsRk = (t) => [{ t, w: 34 }, { t: "Enviadas", type: "int", soma: 1 }, { t: "Aceitas", type: "int", soma: 1 }, { t: "Perdidas", type: "int", soma: 1 }, { t: "Conversão (%)", type: "int" }, { t: "Valor orçado", type: "money", soma: 1 }, { t: "Valor fechado", type: "money", soma: 1 }, { t: "Ticket médio fechado", type: "money" }];
+  const linRk = (lista) => lista.map((x) => [x.k, x.e, x.a, x.r, pct(x.a, x.e), x.v, x.va, x.a ? x.va / x.a : 0]);
+  const dias = (o) => o.status === "Aceito" && o.aceito_em ? diffDays(o.aceito_em.slice(0, 10)) - diffDays(dataEnvio(o)) : o.status === "Recusado" && o.recusado_em ? diffDays(o.recusado_em.slice(0, 10)) - diffDays(dataEnvio(o)) : "";
+  const folhas = [
+    dash,
+    aba("Propostas do período", [{ t: "Nº" }, { t: "Enviada em", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Serviço", w: 32 }, { t: "Tipo", w: 20 }, { t: "Instituição", w: 22 }, { t: "Curso", w: 20 }, { t: "Valor orçado", type: "money", soma: 1 }, { t: "Desconto", type: "money", soma: 1 }, { t: "Situação", type: "status", w: 16 }, { t: "Dias até a resposta", type: "int" }, { t: "Motivo da perda", w: 26 }],
+      env.slice().sort((a, b) => dataEnvio(a).localeCompare(dataEnvio(b))).map((o) => [o.numero || "", dataEnvio(o), o.cliente || "", o.telefone || "", tituloOrc(o), catServ(tituloOrc(o)), instDoOrc(o), cursoDoOrc(o), totalOrc(o), Number(o.desconto) || 0, o.status === "Enviado" ? "Aguardando" : o.status || "", dias(o), o.motivo_perda || ""]), { vazio: "Nenhuma proposta enviada no período." }),
+    aba("Por serviço", colsRk("Serviço"), linRk(servs)),
+    aba("Por tipo de serviço", colsRk("Tipo de serviço"), linRk(cats)),
+    aba("Por instituição", colsRk("Instituição"), linRk(insts)),
+    aba("Por curso", colsRk("Curso"), linRk(cursos)),
+    aba("Motivos de perda", [{ t: "Motivo", w: 32 }, { t: "Propostas", type: "int", soma: 1 }, { t: "% das recusas", type: "int" }, { t: "Valor perdido", type: "money", soma: 1 }], motivos.map((x) => [x.k, x.n, pct(x.n, rec.length), x.v]), { vazio: "Nenhuma recusa no período." }),
+    base,
+  ];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(xlsxBlob(folhas));
   a.download = per.tudo ? "relatorio-propostas.xlsx" : `relatorio-propostas-${per.de}-a-${per.ate}.xlsx`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-  toast("Planilha do relatório gerada");
+  toast("Relatório de propostas gerado");
 }
 
 /* ----- Pós-venda: chamados ligados à O.S. ----- */
@@ -1757,7 +1839,7 @@ function xTabela(f, r0, c0, cols, rows, { totais = true, filtro = true, vazio = 
     f.row(r, 22);
     cols.forEach((c, i) => {
       let v = row[i];
-      if (c.type === "status") { const t = String(v || ""); const s = /pago|quitad|recebid|ativo|finaliz/i.test(t) ? XS.ok : /atras|venc/i.test(t) ? XS.bad : XS.warn; f.set(r, c0 + i, t, s + (z ? 3 : 0)); return; }
+      if (c.type === "status") { const t = String(v || ""); const s = /pago|quitad|recebid|ativo|finaliz|aceit/i.test(t) ? XS.ok : /atras|venc|recus/i.test(t) ? XS.bad : XS.warn; f.set(r, c0 + i, t, s + (z ? 3 : 0)); return; }
       if (c.type === "date") v = xSerial(v);
       if ((c.type === "money" || c.type === "int") && v !== "" && v !== null && v !== undefined) v = Number(v) || 0;
       const s = { money: XS.money, date: XS.date, int: XS.int }[c.type] || XS.text;
@@ -1787,7 +1869,7 @@ function xGrafico(g) {
   const strCache = (vals) => `<c:strCache><c:ptCount val="${vals.length}"/>${vals.map((v, i) => `<c:pt idx="${i}"><c:v>${xEsc(v)}</c:v></c:pt>`).join("")}</c:strCache>`;
   const numCache = (vals) => `<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${vals.length}"/>${vals.map((v, i) => `<c:pt idx="${i}"><c:v>${Number(v) || 0}</c:v></c:pt>`).join("")}</c:numCache>`;
   const cat = `<c:cat><c:strRef><c:f>${xEsc(ref(g.catCol, g.r1, g.r1 + n - 1))}</c:f>${strCache(g.cats)}</c:strRef></c:cat>`;
-  const fmt = g.money ? "&quot;R$&quot; #,##0" : "#,##0";
+  const fmt = g.fmt || (g.money ? "&quot;R$&quot; #,##0" : "#,##0");
   const lbls = (pos) => `<c:dLbls><c:numFmt formatCode="${g.pct ? "0%" : fmt + ";-" + fmt + ";;"}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${tx(800, XC.texto)}${pos ? `<c:dLblPos val="${pos}"/>` : ""}<c:showLegendKey val="0"/><c:showVal val="${g.pct ? 0 : 1}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="${g.pct ? 1 : 0}"/><c:showBubbleSize val="0"/></c:dLbls>`;
   const serTx = (s) => `<c:tx><c:strRef><c:f>${xEsc(ref(s.col, g.r1 - 1))}</c:f>${strCache([s.nome])}</c:strRef></c:tx>`;
   const val = (s) => `<c:val><c:numRef><c:f>${xEsc(ref(s.col, g.r1, g.r1 + n - 1))}</c:f>${numCache(s.vals)}</c:numRef></c:val>`;
@@ -1797,9 +1879,9 @@ function xGrafico(g) {
     plot = `<c:doughnutChart><c:varyColors val="1"/><c:ser><c:idx val="0"/><c:order val="0"/>${serTx(s)}${g.cats.map((_, i) => `<c:dPt><c:idx val="${i}"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${XL_PALETA[i % XL_PALETA.length]}"/></a:solidFill><a:ln w="19050"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:dPt>`).join("")}${lbls("")}${cat}${val(s)}</c:ser><c:firstSliceAng val="0"/><c:holeSize val="58"/></c:doughnutChart>`;
   } else {
     const axTx = tx(900, XC.cinza);
-    plot = `<c:barChart><c:barDir val="${g.tipo === "barra" ? "bar" : "col"}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${g.series.map((s, i) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${serTx(s)}<c:spPr><a:solidFill><a:srgbClr val="${s.cor}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>${n <= 16 ? lbls("outEnd") : ""}${cat}${val(s)}</c:ser>`).join("")}<c:gapWidth val="${g.series.length > 1 ? 70 : 55}"/>${g.series.length > 1 ? '<c:overlap val="-8"/>' : ""}<c:axId val="5001"/><c:axId val="5002"/></c:barChart>
+    plot = `<c:barChart><c:barDir val="${g.tipo === "barra" ? "bar" : "col"}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${g.series.map((s, i) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${serTx(s)}<c:spPr><a:solidFill><a:srgbClr val="${s.cor}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>${(s.cores || []).map((c, k) => `<c:dPt><c:idx val="${k}"/><c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${c}"/></a:solidFill></c:spPr></c:dPt>`).join("")}${n <= 16 ? lbls("outEnd") : ""}${cat}${val(s)}</c:ser>`).join("")}<c:gapWidth val="${g.series.length > 1 ? 70 : 55}"/>${g.series.length > 1 ? '<c:overlap val="-8"/>' : ""}<c:axId val="5001"/><c:axId val="5002"/></c:barChart>
       <c:catAx><c:axId val="5001"/><c:scaling><c:orientation val="${g.tipo === "barra" ? "maxMin" : "minMax"}"/></c:scaling><c:delete val="0"/><c:axPos val="${g.tipo === "barra" ? "l" : "b"}"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="D9D6E6"/></a:solidFill></a:ln></c:spPr>${axTx}<c:crossAx val="5002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>
-      <c:valAx><c:axId val="5002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${g.tipo === "barra" ? "b" : "l"}"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="ECEAF3"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="${fmt}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${axTx}<c:crossAx val="5001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`;
+      <c:valAx><c:axId val="5002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${g.tipo === "barra" ? "b" : "l"}"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="ECEAF3"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="${fmt}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${axTx}<c:crossAx val="5001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/>${!g.money && !g.fmt && Math.max(0, ...g.series.flatMap((s) => s.vals.map(Number))) <= 10 ? '<c:majorUnit val="1"/>' : ""}</c:valAx>`;
   }
   const legenda = g.tipo === "rosca" || g.series.length > 1;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"/></a:pPr><a:r><a:rPr lang="pt-BR" sz="1200" b="1"><a:solidFill><a:srgbClr val="${XC.texto}"/></a:solidFill><a:latin typeface="Calibri"/></a:rPr><a:t>${xEsc(g.titulo)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>${plot}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legenda ? `<c:legend><c:legendPos val="${g.tipo === "rosca" ? "r" : "b"}"/><c:overlay val="0"/>${tx(900, XC.texto)}</c:legend>` : ""}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="${XC.borda}"/></a:solidFill></a:ln></c:spPr>${tx(900, XC.texto)}</c:chartSpace>`;
