@@ -25,11 +25,16 @@ Abra `js/config.js` e preencha:
 ```js
 SUPABASE_URL: "https://SEU-PROJETO.supabase.co",
 SUPABASE_ANON_KEY: "sua-chave-anon",
-USUARIOS: {
-  "email-da-thais@...": "Thaís",
-  "email-do-jonas@...": "Jonas",
-},
 ```
+
+O nome de cada pessoa ("Bom dia, Thaís") fica guardado no próprio Supabase, e não no `config.js`, que é público. Para uma pessoa nova, rode no **SQL Editor**:
+
+```sql
+update auth.users set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || '{"nome":"Nome"}'::jsonb
+where email = 'email-da-pessoa';
+```
+
+e inclua o nome em `EQUIPE` e `PERFIS` no `config.js`.
 
 Preencha também `CONTATO` (WhatsApp, e-mail, Instagram, PIX), que aparecem nas propostas.
 

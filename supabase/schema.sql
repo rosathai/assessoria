@@ -1,5 +1,5 @@
 -- Rode este arquivo inteiro no Supabase: SQL Editor > New query > colar > Run.
--- Cria as 6 tabelas do sistema e libera acesso SOMENTE para usuários logados.
+-- Cria as 7 tabelas do sistema e libera acesso SOMENTE para usuários logados.
 
 do $$
 declare t text;
@@ -13,5 +13,7 @@ begin
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "equipe_logada" on public.%I', t);
     execute format('create policy "equipe_logada" on public.%I for all to authenticated using (true) with check (true)', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
   end loop;
 end $$;

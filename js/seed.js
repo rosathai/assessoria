@@ -1,11 +1,6 @@
 /* Dados de exemplo — usados só no modo local, na primeira abertura.
    Apague em Configurações > "Apagar dados de exemplo". */
-window.seedDemo = async (DB) => {
-  const pad = (n) => String(n).padStart(2, "0");
-  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const dia = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
-  const ts = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString(); };
-
+window.SERVICOS_PADRAO = (() => {
   const servicos = [
     { nome: "Artigo científico", cobranca: "pagina", valor: 30, qtd_padrao: 15, trabalho_escrito: "sim", prazo_dias: 20,
       inclusos: "Elaboração do artigo conforme as normas da instituição ou revista\nPesquisa e fundamentação teórica" },
@@ -28,6 +23,16 @@ window.seedDemo = async (DB) => {
     { nome: "PCC – Prática como Componente Curricular", cobranca: "unidade", unidade: "semestres", valor: 187.5, trabalho_escrito: "nao", prazo_dias: 20,
       inclusos: "Planejamento das atividades práticas\nOrientações para execução das atividades e coleta de evidências fotográficas\nAssessoria na estruturação e fundamentação dos relatórios\nOrientação para resolução dos questionamentos teóricos\nRevisão e adequação às exigências institucionais\nOrganização dos materiais para postagem" },
   ];
+  return servicos;
+})();
+
+window.seedDemo = async (DB) => {
+  const servicos = window.SERVICOS_PADRAO;
+  const pad = (n) => String(n).padStart(2, "0");
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dia = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+  const ts = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString(); };
+
   const contatos = [
     { nome: "Mariana Lopes", telefone: "11912345601", servico: "TCC – Monografia", origem: "WhatsApp", status: "Orçamento enviado", responsavel: "Thaís", ultima_interacao: dia(-3), proximo_retorno: dia(-1), motivo_retorno: "Proposta sem retorno", instituicao: "Enfermagem · Unip" },
     { nome: "Rafael Costa", telefone: "11912345602", servico: "Artigo científico", origem: "Instagram", status: "Em atendimento", responsavel: "Jonas", ultima_interacao: dia(-2), proximo_retorno: dia(0), motivo_retorno: "Confirmar tema do artigo" },

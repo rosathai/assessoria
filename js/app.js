@@ -3092,6 +3092,8 @@ async function boot() {
     }
     await DB.loadAll();
     if (DB.mode === "local" && !localStorage.getItem("ax_seeded")) await window.seedDemo?.(DB);
+    // online: banco novo começa com a tabela de serviços e preços (sem clientes de exemplo)
+    if (DB.mode !== "local" && !T("servicos").length) for (const sv of window.SERVICOS_PADRAO || []) await DB.save("servicos", sv);
     await migrar();
   } catch (e) {
     console.error(e);
