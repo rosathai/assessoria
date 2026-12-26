@@ -2693,9 +2693,9 @@ function orcModal(o = {}, contatoId) {
     </div>
     <div class="modal-foot">${novo ? "" : `<button type="button" class="btn btn-ghost danger" id="mDel">${ic("trash")}Excluir</button>`}<span class="spacer"></span>
       <button type="button" class="btn btn-ghost" data-act="close-modal">Cancelar</button>
-      <button type="button" class="btn btn-ghost" id="bCopy">${ic("copy")}Copiar texto</button>
-      <button type="button" class="btn btn-ghost" id="bSave">Salvar</button>
-      <button type="button" class="btn btn-primary" id="bSend">${ic("chat")}Salvar e enviar no WhatsApp</button></div>
+      ${!d.status || d.status === "Rascunho" ? `<button type="button" class="btn btn-ghost" id="bDraft">Salvar como rascunho</button>` : ""}
+      <button type="button" class="btn btn-primary" id="bSave" title="Registra o orçamento como feito e já copia o texto">${ic("check")}Salvar</button>
+      <button type="button" class="btn btn-ghost" id="bCopy">${ic("copy")}Copiar texto</button></div>
     ${datalists()}
   </form>`, "xl");
 
@@ -2809,34 +2809,35 @@ function orcModal(o = {}, contatoId) {
   identificar(false);
   $("#bCopy").onclick = async () => { try { await navigator.clipboard.writeText(propostaTxt(val())); toast("Texto copiado! É só colar no WhatsApp."); } catch { toast("Não foi possível copiar", "err"); } };
 
-  const salvar = async (enviar) => {
+  const salvar = async (modo) => {
+    const enviar = modo !== "rascunho";
     const v = val();
     if (telKey(v.telefone).length < 10) { toast("Informe o WhatsApp do cliente com DDD", "err"); el.telefone.focus(); return; }
     if (!String(v.cliente || "").trim()) { toast("Preencha o nome do cliente", "err"); el.cliente.focus(); return; }
     if (!itens.length) { toast("Adicione ao menos um serviço", "err"); $("#addServ").focus(); return; }
     if (itens.some((i) => !String(i.servico || "").trim())) { toast("Descreva o item personalizado", "err"); return; }
     const rec = { ...v, desconto: Number(v.desconto) || 0, validade_dias: Number(v.validade_dias) || 7, itens, valor: subtotalOrc({ itens }), servico: tituloOrc(v) };
-    if (enviar && rec.status === "Rascunho") { rec.status = "Enviado"; rec.enviado_em = todayISO(); rec.created_at = new Date().toISOString(); }
-    const win = enviar && waLink(rec.telefone) ? window.open("", "_blank") : null;
+    const primeiroEnvio = enviar && (!rec.status || rec.status === "Rascunho");
+    if (!enviar) rec.status = "Rascunho";
+    if (primeiroEnvio) { rec.status = "Enviado"; rec.enviado_em = todayISO(); rec.created_at = new Date().toISOString(); }
     try {
       if (!rec.contato_id && !T("contatos").some((x) => mesmoTel(x.telefone, rec.telefone))) {
         const novoC = await DB.save("contatos", { nome: rec.cliente.trim(), telefone: rec.telefone, curso: rec.curso || "", instituicao: "", situacao: "Estudando", data_cadastro: todayISO(), servico: tituloOrc(rec), origem: "WhatsApp", status: "Em atendimento", responsavel: rec.responsavel, ultima_interacao: todayISO(), historico: [{ data: new Date().toISOString(), nota: `Cadastrado pelo orçamento ${rec.numero}.`, por: S.user.nome }] });
         rec.contato_id = novoC.id;
       }
       const saved = await DB.save("orcamentos", rec);
-      if (enviar) await agendarRetorno(saved, 2, `Retorno da proposta ${saved.numero}`, "Orçamento enviado", `Proposta ${saved.numero} enviada (${money(totalOrc(saved))}).`);
-      const txt = propostaTxt(saved);
+      if (primeiroEnvio) await agendarRetorno(saved, 2, `Retorno da proposta ${saved.numero}`, "Orçamento enviado", `Proposta ${saved.numero} enviada (${money(totalOrc(saved))}).`);
       if (enviar) {
-        try { await navigator.clipboard.writeText(txt); } catch {}
-        if (win) { win.location = waLink(saved.telefone, txt); toast("Proposta salva e aberta no WhatsApp"); }
-        else toast("Salvo! Sem WhatsApp cadastrado: o texto foi copiado para colar.");
-      } else toast("Orçamento salvo");
+        let copiou = true;
+        try { await navigator.clipboard.writeText(propostaTxt(saved)); } catch { copiou = false; }
+        toast(copiou ? "Orçamento salvo e texto copiado: é só colar no WhatsApp" : "Orçamento salvo");
+      } else toast("Rascunho salvo");
       closeModal(); render();
-    } catch (err) { if (win) win.close(); toast("Não foi possível salvar: " + err.message, "err"); }
+    } catch (err) { toast("Não foi possível salvar: " + err.message, "err"); }
   };
-  $("#bSave").onclick = () => salvar(false);
-  $("#bSend").onclick = () => salvar(true);
-  form.onsubmit = (e) => { e.preventDefault(); salvar(false); };
+  $("#bSave").onclick = () => salvar("final");
+  if ($("#bDraft")) $("#bDraft").onclick = () => salvar("rascunho");
+  form.onsubmit = (e) => { e.preventDefault(); salvar(!d.status || d.status === "Rascunho" ? "rascunho" : "final"); };
   if (!novo) $("#mDel").onclick = async () => {
     if (!confirm("Excluir este orçamento? Essa ação não pode ser desfeita.")) return;
     await DB.remove("orcamentos", o.id); closeModal(); render(); toast("Excluído");
