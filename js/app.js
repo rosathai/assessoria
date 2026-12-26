@@ -2345,7 +2345,7 @@ PAGES.backup = () => {
   const diasTeste = ultTeste ? -diffDays(ultTeste.data.slice(0, 10)) : null;
   const online = DB.mode === "supabase";
   const pol = [
-    [online, "Backups diários guardados por 30 dias", online ? `Automático às ${B.horario || "22h"} (GitHub → Google Drive)` : "Liga quando o banco online estiver configurado"],
+    [online, "Backups guardados por 30 dias", online ? `Automático às ${B.horario || "22h"} (GitHub → Google Drive)` : "Liga quando o banco online estiver configurado"],
     [online && B.google_drive, "Backups mensais guardados por 12 meses", B.google_drive ? "Pasta “mensal” no Google Drive" : "Configure o Google Drive (veja o LEIA-ME)"],
     [true, "Backup completo antes de qualquer restauração", "Feito automaticamente pelo sistema"],
     [online, "Aviso por e-mail se o backup falhar", "O GitHub envia e-mail para a conta dona do repositório"],
@@ -2356,7 +2356,7 @@ PAGES.backup = () => {
   return `
   <div class="page-head"><div><h2>Backup</h2><p>Gerenciamento dos backups do sistema. Os registros comerciais ficam protegidos mesmo se for preciso trocar de hospedagem ou banco.</p></div></div>
   <section class="kpis">
-    ${kpi("repeat", "Backup automático", online ? "Ativado" : "Desativado", online ? "green" : "amber", online ? `Diário às ${B.horario || "22h"}` : "Disponível com o banco online")}
+    ${kpi("repeat", "Backup automático", online ? "Ativado" : "Desativado", online ? "green" : "amber", online ? `Às ${B.horario || "22h"}` : "Disponível com o banco online")}
     ${kpi("calendar", "Retenção", "30 dias", "violet", "diários · mensais por 12 meses")}
     ${kpi("inbox", "Destino", B.google_drive ? "Google Drive" : "GitHub", "teal", "cópia criptografada")}
     ${kpi("down", "Backup manual (HD externo)", ultManual ? (diasManual === 0 ? "Hoje" : `há ${diasManual} dia(s)`) : "Nunca", diasManual !== null && diasManual <= 7 ? "green" : "red", "recomendado: semanal")}

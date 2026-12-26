@@ -55,8 +55,8 @@ Tudo fica em **Configurações → Backup**: status, histórico, backup manual, 
 | O quê | Onde | Quanto tempo fica |
 |---|---|---|
 | Banco principal | Supabase | sempre |
-| Backup automático diário, 22h, criptografado | GitHub (Actions) + Google Drive `Backups-Assessoria/diario` | 30 dias |
-| Cópia mensal (todo dia 1º) | Google Drive `Backups-Assessoria/mensal` | 12 meses |
+| Backup automático, segunda a sábado às 18h, criptografado | GitHub (Actions) + Google Drive `Backups-Assessoria/diario` | 30 dias |
+| Cópia mensal (primeiro backup do mês) | Google Drive `Backups-Assessoria/mensal` | 12 meses |
 | Cópia semanal independente | HD externo: botão *Realizar backup manual* | vocês decidem |
 | Planilhas | botão *Exportar dados em Excel* (.csv) | — |
 

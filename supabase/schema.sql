@@ -15,5 +15,6 @@ begin
     execute format('create policy "equipe_logada" on public.%I for all to authenticated using (true) with check (true)', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('grant select, insert, update, delete on public.%I to service_role', t); -- usado pelo backup automático
   end loop;
 end $$;

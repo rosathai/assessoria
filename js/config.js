@@ -29,7 +29,7 @@ window.APP_CONFIG = {
   // Backup automático (veja o LEIA-ME). Não coloque e-mails ou senhas aqui:
   // este arquivo fica público no GitHub.
   BACKUP: {
-    horario: "22h",
+    horario: "18h, de segunda a sábado",
     google_drive: false,      // mude para true depois de configurar o Google Drive no GitHub
     github_actions_url: "",   // ex.: "https://github.com/SEU-USUARIO/assessoria/actions"
   },
