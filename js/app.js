@@ -3295,7 +3295,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#moda
 /* ---------- login / início ---------- */
 function loginView(err) {
   $("#app").innerHTML = `<div class="login"><form id="loginForm" class="login-card">
-    <div class="brand-mark big">A</div><h2>Assessoria</h2><p class="muted">Trajetória Acadêmica · TCC.360</p>
+    <div class="login-logos"><img src="img/logo-ta.png" alt="Trajetória Acadêmica"><span class="ll-sep"></span><img src="img/logo-tcc360.png" alt="TCC 360°"></div>
+    <div class="login-head"><h2>SGA</h2><p class="login-sub">Sistema de Gestão de Assessoria</p><p class="login-brands">Trajetória Acadêmica · TCC.360</p></div>
     <label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="username" required></label>
     <label class="field"><span>Senha</span><input name="password" type="password" autocomplete="current-password" required></label>
     ${err ? `<div class="error">${esc(err)}</div>` : ""}
