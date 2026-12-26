@@ -25,8 +25,11 @@ jobs:
           BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
         run: |
           set -euo pipefail
+          KEY="$(printf '%s' "$KEY" | tr -d '[:space:]')"; SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '[:space:]')"
+          # chaves antigas (eyJ...) vão também no Authorization; as novas (sb_secret_...) só no apikey
+          AUTH=(); case "$KEY" in eyJ*) AUTH=(-H "Authorization: Bearer $KEY");; esac
           for t in contatos orcamentos ordens pagamentos servicos avisos despesas; do
-            curl -sSf "$SUPABASE_URL/rest/v1/$t?select=id,data" -H "apikey: $KEY" \
+            curl -sSf "$SUPABASE_URL/rest/v1/$t?select=id,data" -H "apikey: $KEY" "${AUTH[@]}" \
               | jq '[.[] | .data + {id: .id}]' > "$t.json"
           done
           jq -n --slurpfile c contatos.json --slurpfile o orcamentos.json --slurpfile s ordens.json \
