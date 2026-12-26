@@ -1,7 +1,8 @@
 /* Camada de dados: modo local (localStorage) ou Supabase (online). */
 window.DB = (() => {
   const C = window.APP_CONFIG;
-  const TABLES = ["contatos", "orcamentos", "ordens", "pagamentos", "servicos", "avisos", "despesas"];
+  const TABLES = ["contatos", "orcamentos", "ordens", "pagamentos", "servicos", "avisos", "despesas", "equipe"];
+  const OPCIONAIS = ["equipe"]; // se a tabela ainda não existir no banco, o sistema segue funcionando
   const mode = C.SUPABASE_URL && C.SUPABASE_ANON_KEY ? "supabase" : "local";
   const KEY = (t) => "ax_" + t;
   const cache = Object.fromEntries(TABLES.map((t) => [t, []]));
@@ -47,6 +48,7 @@ window.DB = (() => {
     }
     const res = await Promise.all(TABLES.map((t) => sb.from(t).select("id,data")));
     res.forEach((r, i) => {
+      if (r.error && OPCIONAIS.includes(TABLES[i])) { cache[TABLES[i]] = []; return; }
       if (r.error) throw r.error;
       cache[TABLES[i]] = r.data.map((x) => ({ ...x.data, id: x.id }));
     });
@@ -91,6 +93,7 @@ window.DB = (() => {
     const d = obj.dados || obj;
     for (const t of TABLES) {
       if (!Array.isArray(d[t])) continue;
+      if (OPCIONAIS.includes(t) && !d[t].length) continue;
       const rows = d[t].map((r) => ({ ...r, id: r.id || uid() }));
       if (mode === "supabase") {
         const del = await sb.from(t).delete().not("id", "is", null);

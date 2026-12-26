@@ -2582,7 +2582,7 @@ PAGES.integracoes = () => {
 
 /* ----- Configurações: equipe e acessos ----- */
 PAGES.equipe = () => {
-  const emailDe = (n) => Object.entries(C.USUARIOS || {}).find(([, v]) => v === n)?.[0] || "";
+  const emailDe = (n) => T("equipe").find((r) => r.nome === n)?.email || Object.entries(C.USUARIOS || {}).find(([, v]) => v === n)?.[0] || "";
   return `
   <div class="page-head"><div><h2>Equipe e acessos</h2><p>Quem usa o sistema e o que cada um pode fazer.</p></div></div>
   <div class="card">
@@ -2596,7 +2596,7 @@ PAGES.equipe = () => {
     <div class="card-head"><h3>Como incluir ou alterar alguém</h3></div>
     <ol class="steps-list">
       <li>No Supabase, em <b>Authentication → Users → Add user</b>, crie o e-mail e a senha da pessoa.</li>
-      <li>No arquivo <code>js/config.js</code>, inclua o nome em <code>EQUIPE</code>, o e-mail em <code>USUARIOS</code> e o cargo em <code>PERFIS</code> (use <code>admin: true</code> para acesso total).</li>
+      <li>No arquivo <code>js/config.js</code>, inclua o nome em <code>EQUIPE</code> e o cargo em <code>PERFIS</code> (use <code>admin: true</code> para acesso total). O e-mail não vai nesse arquivo, que é público: ele aparece aqui sozinho no primeiro login da pessoa e fica guardado só no banco.</li>
       <li>Para remover o acesso, apague o usuário no Supabase.</li>
     </ol>
   </div>`;
@@ -3308,6 +3308,15 @@ function loginView(err) {
     catch { loginView("E-mail ou senha incorretos."); }
   };
 }
+// guarda no banco (privado) o e-mail de login de quem entrou, para a tela Equipe e acessos
+async function vincularEmail() {
+  if (DB.mode !== "supabase" || !S.user?.email) return;
+  try {
+    const email = S.user.email.toLowerCase();
+    const r = T("equipe").find((x) => (x.email || "").toLowerCase() === email || x.nome === S.user.nome);
+    if (!r || r.email !== email || r.nome !== S.user.nome) await DB.save("equipe", { ...(r || {}), nome: S.user.nome, email });
+  } catch { /* tabela equipe ainda não criada no banco */ }
+}
 async function boot() {
   try {
     await DB.init();
@@ -3323,6 +3332,7 @@ async function boot() {
     // online: banco novo começa com a tabela de serviços e preços (sem clientes de exemplo)
     if (DB.mode !== "local" && !T("servicos").length) for (const sv of window.SERVICOS_PADRAO || []) await DB.save("servicos", sv);
     await migrar();
+    await vincularEmail();
   } catch (e) {
     console.error(e);
     $("#app").innerHTML = `<div class="login"><div class="login-card"><h2>Não foi possível conectar</h2><p>${esc(e.message)}</p><button class="btn btn-primary block" onclick="location.reload()">Tentar de novo</button></div></div>`;

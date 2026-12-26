@@ -38,14 +38,14 @@ jobs:
           COD=$(curl -s -o resp.txt -w '%{http_code}' "$SUPABASE_URL/rest/v1/servicos?select=id&limit=1" -H "apikey: $KEY" "${AUTH[@]}")
           if [ "$COD" != "200" ]; then echo "Banco respondeu $COD: $(head -c 300 resp.txt)"; exit 1; fi
           rm -f resp.txt
-          for t in contatos orcamentos ordens pagamentos servicos avisos despesas; do
+          for t in contatos orcamentos ordens pagamentos servicos avisos despesas equipe; do
             curl -sSf "$SUPABASE_URL/rest/v1/$t?select=id,data" -H "apikey: $KEY" "${AUTH[@]}" \
               | jq '[.[] | .data + {id: .id}]' > "$t.json"
           done
           jq -n --slurpfile c contatos.json --slurpfile o orcamentos.json --slurpfile s ordens.json \
-                --slurpfile p pagamentos.json --slurpfile v servicos.json --slurpfile a avisos.json --slurpfile d despesas.json \
+                --slurpfile p pagamentos.json --slurpfile v servicos.json --slurpfile a avisos.json --slurpfile d despesas.json --slurpfile e equipe.json \
             '{app:"assessoria", versao:1, exportado_em:(now|todate),
-              dados:{contatos:$c[0], orcamentos:$o[0], ordens:$s[0], pagamentos:$p[0], servicos:$v[0], avisos:$a[0], despesas:$d[0]}}' > backup.json
+              dados:{contatos:$c[0], orcamentos:$o[0], ordens:$s[0], pagamentos:$p[0], servicos:$v[0], avisos:$a[0], despesas:$d[0], equipe:$e[0]}}' > backup.json
           openssl enc -aes-256-cbc -pbkdf2 -salt -in backup.json \
             -out "backup-$(TZ=America/Sao_Paulo date +%F).json.enc" -pass env:BACKUP_SENHA
           rm -f ./*.json

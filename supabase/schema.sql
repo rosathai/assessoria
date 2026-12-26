@@ -1,10 +1,10 @@
 -- Rode este arquivo inteiro no Supabase: SQL Editor > New query > colar > Run.
--- Cria as 7 tabelas do sistema e libera acesso SOMENTE para usuários logados.
+-- Cria as 8 tabelas do sistema e libera acesso SOMENTE para usuários logados.
 
 do $$
 declare t text;
 begin
-  foreach t in array array['contatos','orcamentos','ordens','pagamentos','servicos','avisos','despesas'] loop
+  foreach t in array array['contatos','orcamentos','ordens','pagamentos','servicos','avisos','despesas','equipe'] loop
     execute format('create table if not exists public.%I (
       id uuid primary key,
       data jsonb not null default ''{}''::jsonb,
