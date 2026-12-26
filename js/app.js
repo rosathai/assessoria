@@ -777,10 +777,7 @@ function propostaTxt(o) {
   const it = itensOf(o);
   const tot = totalOrc(o);
   const desc = Number(o.desconto) || 0;
-  const nome = String(o.cliente || "").trim().split(/\s+/)[0];
   const L = [`📑 *PROPOSTA – ${tituloOrc(o).toUpperCase()}*`];
-  if (nome) L.push(`Para: ${nome}`);
-  if ((o.curso || "").trim()) L.push(`🎓 Curso: ${o.curso.trim()}`);
   L.push("");
   if (it.length > 1 || (it[0] && itemLabel(it[0]) !== tituloOrc(o))) {
     L.push("*Atividades contempladas:*");
