@@ -2208,7 +2208,7 @@ PAGES.recebimentos = () => {
 
 /* ----- Financeiro: contas a pagar ----- */
 const DESP_CATS = ["Serviços e ferramentas", "Tráfego pago", "Equipe / pró-labore", "Impostos e taxas", "Material e estrutura", "Outros"];
-const RECORR = ["Não repete", "Mensal", "Anual"];
+const RECORR = ["Não repete", "Quinzenal", "Mensal", "Anual"];
 const PLATAFORMAS = ["Instagram – turbinar post", "Instagram/Facebook – Meta Ads", "Google Ads", "TikTok", "Outro"];
 const despSt = (d) => d.pago_em ? "Pago" : d.vencimento && d.vencimento < todayISO() ? "Atrasado" : "A pagar";
 const despPill = (d) => { const st = despSt(d); return `<span class="pill pill-${st === "Pago" ? "green" : st === "Atrasado" ? "red" : "amber"}">${st}</span>`; };
@@ -2265,11 +2265,15 @@ function trafModal(d = {}) {
   });
 }
 async function proximaRecorrencia(d) {
-  if (!d || !["Mensal", "Anual"].includes(d.recorrencia) || !d.vencimento) return;
+  if (!d || !["Quinzenal", "Mensal", "Anual"].includes(d.recorrencia) || !d.vencimento) return;
   const [y, m, dd] = d.vencimento.split("-").map(Number);
-  const alvo = d.recorrencia === "Mensal" ? new Date(y, m, 1) : new Date(y + 1, m - 1, 1);
-  const ult = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
-  const venc = `${alvo.getFullYear()}-${String(alvo.getMonth() + 1).padStart(2, "0")}-${String(Math.min(dd, ult)).padStart(2, "0")}`;
+  let venc;
+  if (d.recorrencia === "Quinzenal") venc = addDays(d.vencimento, 15);
+  else {
+    const alvo = d.recorrencia === "Mensal" ? new Date(y, m, 1) : new Date(y + 1, m - 1, 1);
+    const ult = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+    venc = `${alvo.getFullYear()}-${String(alvo.getMonth() + 1).padStart(2, "0")}-${String(Math.min(dd, ult)).padStart(2, "0")}`;
+  }
   const serie = d.serie_id || d.id;
   if (!d.serie_id) await DB.save("despesas", { ...d, serie_id: serie });
   if (T("despesas").some((x) => (x.serie_id === serie || x.id === serie) && x.vencimento === venc)) return;
@@ -2311,15 +2315,15 @@ PAGES.pagar = () => {
   const list = (grupos[tab] || base).filter((d) => !cat || d.categoria === cat).filter((d) => match(d, "pagar", ["descricao", "fornecedor", "categoria", "perfil"]))
     .sort((a, b) => tab === "Pago" ? (b.pago_em || "").localeCompare(a.pago_em || "") : (a.vencimento || "").localeCompare(b.vencimento || ""));
   const porCat = DESP_CATS.map((c) => [c, sum(base.filter((d) => d.categoria === c && (d.pago_em || d.vencimento || "").startsWith(mes)), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
-  const fixos = [...new Map(base.filter((d) => d.recorrencia === "Mensal").map((d) => [d.serie_id || d.id, d])).values()];
+  const fixos = [...new Map(base.filter((d) => ["Mensal", "Quinzenal"].includes(d.recorrencia)).map((d) => [d.serie_id || d.id, d])).values()];
   return `
-  <div class="page-head"><div><h2>Contas a pagar</h2><p>Serviços, ferramentas, impostos e demais despesas da assessoria. Contas mensais se renovam sozinhas.</p></div>
+  <div class="page-head"><div><h2>Contas a pagar</h2><p>Serviços, ferramentas, impostos e demais despesas da assessoria. Contas quinzenais, mensais e anuais se renovam sozinhas.</p></div>
     <div class="head-actions"><button class="btn btn-ghost" data-act="novo-traf">${ic("up")}Investir em tráfego</button><button class="btn btn-primary" data-act="novo-desp">${ic("plus")}Nova conta</button></div></div>
   <section class="kpis">
     ${kpi("clock", "A pagar no mês", money(sum(aPagarMes, (d) => d.valor)), "violet", `${aPagarMes.length} conta(s)`)}
     ${kpi("alert", "Em atraso", money(sum(atrasados, (d) => d.valor)), "red", `${atrasados.length} conta(s)`)}
     ${kpi("check", "Pago no mês", money(sum(pagoMes, (d) => d.valor)), "green", `${pagoMes.length} pagamento(s)`)}
-    ${kpi("repeat", "Gastos fixos por mês", money(sum(fixos, (d) => d.valor)), "teal", `${fixos.length} serviço(s) mensal(is)`)}
+    ${kpi("repeat", "Gastos fixos por mês", money(sum(fixos, (d) => (Number(d.valor) || 0) * (d.recorrencia === "Quinzenal" ? 2 : 1))), "teal", `${fixos.length} conta(s) fixa(s) · quinzenais contam 2x`)}
   </section>
   ${prox7.length || atrasados.length ? `<div class="card alerta-pagar">${ic("alert")}<div><b>${atrasados.length ? `${atrasados.length} conta(s) em atraso` : ""}${atrasados.length && prox7.length ? " · " : ""}${prox7.length ? `${prox7.length} vencendo nos próximos 7 dias` : ""}</b><span>${[...atrasados, ...prox7].slice(0, 4).map((d) => `${esc(d.descricao)} (${fmtDate(d.vencimento)})`).join(" · ")}</span></div></div>` : ""}
   <div class="orc-grid">
