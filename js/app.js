@@ -71,7 +71,7 @@ const FORMAS = ["PIX", "Cartão de crédito", "Boleto", "Transferência", "Dinhe
 
 // O.S. já produzida (entregue ao cliente): o prazo de produção não conta mais como atraso
 const entregueOS = (o) => ["Aguardando pagamento", "Finalizado"].includes(o.status);
-const prazoOS = (o) => o.status === "Aguardando pagamento" ? `<span class="due due-ok">${ic("check", "sm")}Entregue${o.prazo ? ` · ${fmtDate(o.prazo)}` : ""}</span>` : prazoBadge(o.prazo, o.status === "Finalizado");
+const prazoOS = (o) => o.status === "Aguardando pagamento" ? `<span class="due due-ok">${ic("check", "sm")}Link enviado${o.prazo ? ` · ${fmtDate(o.prazo)}` : ""}</span>` : prazoBadge(o.prazo, o.status === "Finalizado");
 function prazoBadge(iso, done) {
   if (!iso) return '<span class="muted">—</span>';
   if (done) return `<span class="due">${fmtDate(iso)}</span>`;
