@@ -284,27 +284,27 @@ async function migrar() {
 /* ---------- navegação (dois níveis) ---------- */
 const NAV = [
   { id: "inicio", label: "Início", icon: "home" },
-  { id: "avisos", label: "Avisos da equipe", icon: "chat", badge: () => naoLidos().length },
+  { id: "avisos", label: "Avisos da equipe", icon: "chat", badge: () => notificacoes().length },
   { group: "comercial", label: "Comercial", icon: "users", items: [
     { id: "contatos", label: "Clientes cadastrados" },
-    { id: "followup", label: "Follow-up", badge: () => followups().filter((c) => diffDays(c.proximo_retorno) <= 0).length },
+    { id: "followup", label: "Follow-up" },
   ] },
   { group: "orcamentos", label: "Orçamentos", icon: "file", items: [
     { act: "novo-orc", label: "Novo orçamento" },
-    { id: "orcamentos", label: "Acompanhar propostas", badge: () => T("orcamentos").filter((o) => o.status === "Enviado" && -diffDays((o.enviado_em || o.created_at || todayISO()).slice(0, 10)) >= 3).length },
+    { id: "orcamentos", label: "Acompanhar propostas" },
   ] },
   { group: "os", label: "Ordens de serviço", icon: "layers", items: [
     { act: "nova-os", label: "Nova ordem de serviço" },
-    { id: "producao", label: "Todas as ordens", badge: () => osAbertas().filter((o) => !entregueOS(o) && o.prazo && diffDays(o.prazo) < 0).length },
-    { id: "posvenda", label: "Pós-venda", badge: () => chamados().filter((c) => c.status !== "Resolvido").length },
+    { id: "producao", label: "Todas as ordens" },
+    { id: "posvenda", label: "Pós-venda" },
     { id: "agenda", label: "Agenda de entregas" },
     { id: "osrel", label: "Relatório de pedidos" },
   ] },
   { group: "financeiro", label: "Financeiro", icon: "money", items: [
     { id: "fingeral", label: "Visão geral" },
-    { id: "receber", label: "Contas a receber", badge: () => T("pagamentos").filter((p) => parcSt(p) === "Atrasado").length },
+    { id: "receber", label: "Contas a receber" },
     { id: "recebimentos", label: "Recebimentos" },
-    { id: "pagar", label: "Contas a pagar", badge: () => T("despesas").filter((d) => despSt(d) === "Atrasado").length },
+    { id: "pagar", label: "Contas a pagar" },
     { id: "trafego", label: "Tráfego pago" },
     { id: "fluxo", label: "Fluxo de caixa" },
   ] },
@@ -546,6 +546,11 @@ const resolvido = (a) => !!a.resolvido_em;
 const statusAviso = (a) => resolvido(a) ? "Resolvido" : a.status === "Aguardando informações" ? "Aguardando informações" : "Pendente";
 const avisosAbertos = () => avisosVisiveis().filter((a) => !resolvido(a));
 const naoLidos = () => avisosAbertos().filter((a) => !lido(a));
+// notificações: avisos que esperam resposta minha. Saem da contagem quando o aviso é resolvido,
+// quando eu respondo (a última mensagem passa a ser minha) ou quando fica "Aguardando informações"
+const ultimoAutor = (a) => (a.respostas || []).slice(-1)[0]?.por || a.por;
+const precisaResposta = (a) => !resolvido(a) && a.status !== "Aguardando informações" && ultimoAutor(a) !== S.user.nome;
+const notificacoes = () => avisosAbertos().filter(precisaResposta);
 
 function avisoHTML(a, completo) {
   const [pl, pc] = PRIOR[a.prioridade] || PRIOR.normal;
@@ -563,17 +568,16 @@ function avisoHTML(a, completo) {
         ${completo && (meu || isAdmin()) ? `<button class="link-btn danger" data-act="aviso-excluir" data-id="${a.id}">Excluir</button>` : ""}</div>
     </div>
   </div>`;
-  return `<div class="aviso ${lido(a) ? "" : "novo"} ${a.fixado ? "fixo" : ""} pr-${a.prioridade || "normal"}">
+  return `<div class="aviso ${precisaResposta(a) ? "novo" : ""} ${a.fixado ? "fixo" : ""} pr-${a.prioridade || "normal"}">
     ${avatar(a.por)}
     <div class="av-body">
       <div class="av-meta"><b>${esc(a.por)}</b>${a.para && a.para !== "Todos" ? `<span class="muted">→ ${esc(a.para)}</span>` : ""}<span class="muted">· ${tempoAtras(a.created_at)}</span>
-        ${a.prioridade && a.prioridade !== "normal" ? `<span class="pill pill-${pc}">${pl}</span>` : ""}${a.status === "Aguardando informações" ? '<span class="pill pill-amber">Aguardando informações</span>' : ""}${a.fixado ? `<span class="pin" title="Fixado">📌</span>` : ""}${lido(a) ? "" : '<span class="dot-new">novo</span>'}</div>
+        ${a.prioridade && a.prioridade !== "normal" ? `<span class="pill pill-${pc}">${pl}</span>` : ""}${a.status === "Aguardando informações" ? '<span class="pill pill-amber">Aguardando informações</span>' : ""}${a.fixado ? `<span class="pin" title="Fixado">📌</span>` : ""}${precisaResposta(a) ? '<span class="dot-new">responder</span>' : ""}</div>
       ${a.status_nota ? `<p class="muted small">Status: ${esc(a.status_nota)}</p>` : ""}
       <p>${esc(a.texto).replace(/\n/g, "<br>")}</p>
       ${completo && resp.length ? `<div class="replies">${resp.map((r) => `<div class="reply">${avatar(r.por)}<div><b>${esc(r.por)}</b> <span class="muted small">${tempoAtras(r.data)}</span><p>${esc(r.texto)}</p></div></div>`).join("")}</div>` : !completo && resp.length ? `<a class="link small" href="#/avisos">${resp.length} resposta${resp.length > 1 ? "s" : ""}</a>` : ""}
       <div class="av-actions">
         ${a.pv ? `<button class="link-btn ok" data-act="pv-abrir" data-oid="${a.pv.oid}" data-id="${a.pv.cid}">${ic("repeat", "sm")}Abrir chamado</button>` : ""}
-        ${lido(a) ? "" : `<button class="link-btn" data-act="aviso-lido" data-id="${a.id}">${ic("check", "sm")}Marcar como lido</button>`}
         ${completo ? `<button class="link-btn" data-act="aviso-responder" data-id="${a.id}">${ic("chat", "sm")}Responder</button>` : `<a class="link-btn" href="#/avisos">${ic("chat", "sm")}Responder</a>`}
         <button class="link-btn ok" data-act="aviso-status" data-id="${a.id}">${ic("edit", "sm")}Marcar status</button>
         <button class="link-btn" data-act="aviso-fixar" data-id="${a.id}">${a.fixado ? "Desafixar" : "Fixar no topo"}</button>
@@ -594,7 +598,7 @@ const composer = (id) => `<form class="composer" data-composer="${id}">
 
 function avisosWidget() {
   const lista = avisosAbertos();
-  const nl = naoLidos().length;
+  const nl = notificacoes().length;
   return `<div class="card avisos-w">
     <div class="card-head"><h3>Avisos da equipe ${nl ? `<em class="nav-badge">${nl}</em>` : ""}</h3><a href="#/avisos" class="link">Ver todos</a></div>
     ${composer("home")}
@@ -606,14 +610,14 @@ PAGES.avisos = () => {
   const tab = S.tabs.avisos || "todos";
   const base = avisosAbertos();
   const feitos = avisosVisiveis().filter(resolvido).sort((a, b) => b.resolvido_em.localeCompare(a.resolvido_em));
-  const grupos = { resolvidos: feitos, todos: base, naolidos: base.filter((a) => !lido(a)), fixados: base.filter((a) => a.fixado), urgentes: base.filter((a) => a.prioridade === "urgente"), aguardando: base.filter((a) => a.status === "Aguardando informações"), meus: base.filter((a) => a.por === S.user.nome) };
+  const grupos = { resolvidos: feitos, todos: base, naolidos: base.filter(precisaResposta), fixados: base.filter((a) => a.fixado), urgentes: base.filter((a) => a.prioridade === "urgente"), aguardando: base.filter((a) => a.status === "Aguardando informações"), meus: base.filter((a) => a.por === S.user.nome) };
   const list = (grupos[tab] || base).filter((a) => match({ ...a, r: (a.respostas || []).map((r) => r.texto).join(" ") }, "avisos", ["texto", "por", "r"]));
   return `
-  <div class="page-head"><div><h2>Avisos da equipe</h2><p>Recados entre a equipe. Use <b>Marcar status</b> para indicar se o caso está pendente, aguardando informações ou resolvido. Os resolvidos saem da contagem e ficam guardados em Resolvidos.</p></div>
-    ${grupos.naolidos.length ? `<button class="btn btn-ghost" data-act="avisos-todos-lidos">${ic("check")}Marcar todos como lidos</button>` : ""}</div>
+  <div class="page-head"><div><h2>Avisos da equipe</h2><p>Recados entre a equipe. Use <b>Marcar status</b> para indicar se o caso está pendente, aguardando informações ou resolvido. O número no menu mostra os avisos esperando resposta sua: ele baixa quando você responde, marca como resolvido ou como aguardando informações.</p></div>
+</div>
   <div class="card">${composer("page")}</div>
   <div class="card">
-    ${tabs("avisos", [["todos", "Em aberto", base.length], ["naolidos", "Não lidos", grupos.naolidos.length], ["fixados", "Fixados", grupos.fixados.length], ["urgentes", "Urgentes", grupos.urgentes.length], ["aguardando", "Aguardando informações", grupos.aguardando.length], ["meus", "Enviados por mim", grupos.meus.length], ["resolvidos", "Resolvidos"]], tab)}
+    ${tabs("avisos", [["todos", "Em aberto", base.length], ["naolidos", "Para responder", grupos.naolidos.length], ["fixados", "Fixados", grupos.fixados.length], ["urgentes", "Urgentes", grupos.urgentes.length], ["aguardando", "Aguardando informações", grupos.aguardando.length], ["meus", "Enviados por mim", grupos.meus.length], ["resolvidos", "Resolvidos"]], tab)}
     <div class="toolbar">${searchBox("avisos", "Buscar nos avisos…")}</div>
     <div class="avisos-list">${list.map((a) => avisoHTML(a, true)).join("") || empty(tab === "resolvidos" ? "Nenhum aviso resolvido ainda." : "Nenhum aviso em aberto aqui. Tudo resolvido!", "check")}</div>
   </div>`;
