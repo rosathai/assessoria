@@ -28,6 +28,16 @@ jobs:
           KEY="$(printf '%s' "$KEY" | tr -d '[:space:]')"; SUPABASE_URL="$(printf '%s' "$SUPABASE_URL" | tr -d '[:space:]')"
           # chaves antigas (eyJ...) vão também no Authorization; as novas (sb_secret_...) só no apikey
           AUTH=(); case "$KEY" in eyJ*) AUTH=(-H "Authorization: Bearer $KEY");; esac
+          # diagnóstico sem expor a chave: mostra só o tipo dela e a resposta do banco
+          case "$KEY" in
+            eyJ*) echo "Tipo da chave: $(printf '%s' "$KEY" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq -r .role 2>/dev/null || echo desconhecido)";;
+            sb_secret_*) echo "Tipo da chave: secret (nova)";;
+            sb_publishable_*) echo "Tipo da chave: publishable (ERRADA: precisa ser a secret/service_role)";;
+            *) echo "Tipo da chave: formato não reconhecido (${#KEY} caracteres)";;
+          esac
+          COD=$(curl -s -o resp.txt -w '%{http_code}' "$SUPABASE_URL/rest/v1/servicos?select=id&limit=1" -H "apikey: $KEY" "${AUTH[@]}")
+          if [ "$COD" != "200" ]; then echo "Banco respondeu $COD: $(head -c 300 resp.txt)"; exit 1; fi
+          rm -f resp.txt
           for t in contatos orcamentos ordens pagamentos servicos avisos despesas; do
             curl -sSf "$SUPABASE_URL/rest/v1/$t?select=id,data" -H "apikey: $KEY" "${AUTH[@]}" \
               | jq '[.[] | .data + {id: .id}]' > "$t.json"
