@@ -1,0 +1,60 @@
+# Backup automático diário dos dados do Supabase.
+# - O arquivo é CRIPTOGRAFADO com a senha BACKUP_SENHA antes de sair daqui.
+# - Fica 30 dias no GitHub (aba Actions > "Backup diário" > execução > Artifacts).
+# - Se o segredo RCLONE_CONFIG existir, também vai para o Google Drive:
+#     Backups-Assessoria/diario  -> guarda 30 dias
+#     Backups-Assessoria/mensal  -> cópia do dia 1º, guarda 12 meses
+# - Se falhar, o GitHub envia e-mail para a conta dona do repositório.
+name: Backup diário
+
+on:
+  schedule:
+    - cron: "0 1 * * *"   # 22h no horário de Brasília
+  workflow_dispatch:       # permite rodar manualmente pelo botão "Run workflow"
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      TEM_DRIVE: ${{ secrets.RCLONE_CONFIG != '' }}
+    steps:
+      - name: Exportar e criptografar
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          set -euo pipefail
+          for t in contatos orcamentos ordens pagamentos servicos avisos despesas; do
+            curl -sSf "$SUPABASE_URL/rest/v1/$t?select=id,data" -H "apikey: $KEY" \
+              | jq '[.[] | .data + {id: .id}]' > "$t.json"
+          done
+          jq -n --slurpfile c contatos.json --slurpfile o orcamentos.json --slurpfile s ordens.json \
+                --slurpfile p pagamentos.json --slurpfile v servicos.json --slurpfile a avisos.json --slurpfile d despesas.json \
+            '{app:"assessoria", versao:1, exportado_em:(now|todate),
+              dados:{contatos:$c[0], orcamentos:$o[0], ordens:$s[0], pagamentos:$p[0], servicos:$v[0], avisos:$a[0], despesas:$d[0]}}' > backup.json
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in backup.json \
+            -out "backup-$(date -u +%F).json.enc" -pass env:BACKUP_SENHA
+          rm -f ./*.json
+
+      - name: Enviar ao Google Drive (30 dias + mensal por 12 meses)
+        if: env.TEM_DRIVE == 'true'
+        env:
+          RCLONE_CONFIG_TXT: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq rclone
+          mkdir -p ~/.config/rclone
+          printf '%s' "$RCLONE_CONFIG_TXT" > ~/.config/rclone/rclone.conf
+          rclone copy backup-*.json.enc gdrive:Backups-Assessoria/diario
+          rclone delete gdrive:Backups-Assessoria/diario --min-age 30d
+          if [ "$(date -u +%d)" = "01" ]; then
+            rclone copy backup-*.json.enc gdrive:Backups-Assessoria/mensal
+            rclone delete gdrive:Backups-Assessoria/mensal --min-age 365d
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backup-${{ github.run_number }}
+          path: backup-*.json.enc
+          retention-days: 30
