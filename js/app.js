@@ -763,7 +763,18 @@ const precoLabel = (s) => cobrancaDe(s) === "pagina" ? `${money(s.valor)} por p�
 const linhas = (t) => String(t || "").split("\n").map((l) => l.replace(/^[\s•✅*\-]+/, "").trim()).filter(Boolean);
 const itensOf = (o) => (Array.isArray(o.itens) && o.itens.length ? o.itens : o.servico ? [{ servico: o.servico, qtd: 1, unit: Number(o.valor) || 0 }] : []);
 const subtotalOrc = (o) => sum(itensOf(o), (i) => (Number(i.qtd) || 0) * (Number(i.unit) || 0));
-const totalOrc = (o) => Math.max(0, subtotalOrc(o) - (Number(o.desconto) || 0));
+// taxa de urgência: percentual sobre o valor do serviço (antes do desconto)
+const URG_CONDS = [
+  { id: "reduzida", nome: "Antecedência reduzida", desc: "3 a 5 dias antes do prazo normal", sug: [20, 30], quando: "Exige apenas uma reorganização leve da agenda." },
+  { id: "apertado", nome: "Prazo apertado", desc: "entrega em 24h a 48h", sug: [40, 50], quando: "Exige prioridade imediata e pausa em outras demandas." },
+  { id: "mesmodia", nome: "Mesmo dia", desc: "entrega em poucas horas", sug: [70, 100], quando: "Exige foco exclusivo e altera toda a rotina do dia." },
+  { id: "fora", nome: "Fora do horário comercial", desc: "noites, fins de semana ou feriados", sug: [50, 100], quando: "Compensa o período de descanso (lógica de horas extras)." },
+];
+const URG_PCTS = [20, 30, 40, 50, 70, 100];
+const urgCond = (o) => URG_CONDS.find((c) => c.id === o.urgencia?.cond);
+const taxaUrg = (o) => (o.urgencia?.pct ? Math.round(subtotalOrc(o) * Number(o.urgencia.pct)) / 100 : 0);
+const brutoOrc = (o) => subtotalOrc(o) + taxaUrg(o);
+const totalOrc = (o) => Math.max(0, brutoOrc(o) - (Number(o.desconto) || 0));
 const tituloOrc = (o) => (o.titulo || "").trim() || itensOf(o)[0]?.servico || "Serviço";
 const validadeOrc = (o) => addDays((o.created_at || todayISO()).slice(0, 10), Number(o.validade_dias) || 7);
 const PADRAO_OBS = () => (C.PROPOSTA?.observacoes || []).join("\n");
@@ -796,7 +807,16 @@ function propostaTxt(o) {
   }
   const inc = linhas(o.inclusos ?? o.escopo);
   if (inc.length) { L.push("*O que está incluso:*"); inc.forEach((l) => L.push(`✅ ${l}`)); L.push(""); }
-  L.push(desc ? `💰 *Valor do investimento:* de ~${money(subtotalOrc(o))}~ por *${money(tot)}*` : `💰 *Valor do investimento:* ${money(tot)}`);
+  const tx = taxaUrg(o);
+  if (tx) {
+    const c = urgCond(o);
+    L.push(`🧾 *Valor do serviço:* ${money(subtotalOrc(o))}`);
+    L.push(`⚡ *Taxa de urgência (+${o.urgencia.pct}%):* ${money(tx)}`);
+    const motivo = [c ? `${c.nome} (${c.desc}).` : "", (o.urgencia.prazo_padrao || "").trim() ? `Nosso prazo padrão é de ${o.urgencia.prazo_padrao.trim()}.` : ""].filter(Boolean).join(" ");
+    if (motivo) L.push(motivo);
+    L.push("");
+  }
+  L.push(desc ? `💰 *Valor do investimento:* de ~${money(brutoOrc(o))}~ por *${money(tot)}*` : `💰 *Valor do investimento:* ${money(tot)}`);
   L.push("", `📅 *Prazo de entrega:* ${o.prazo_entrega ? fmtDateFull(o.prazo_entrega) : "A combinar"}`);
   L.push("", `💳 *Condições de pagamento:*`, condTxt(o, tot));
   const obs = linhas(o.observacoes ?? PADRAO_OBS());
@@ -2703,20 +2723,23 @@ function orcModal(o = {}, contatoId) {
       <aside class="orc-preview">
         <div class="wa-title">${ic("chat")}Prévia da mensagem</div>
         <div class="wa-chat"><div class="wa-bubble" id="waPrev"></div></div>
+        <div class="orc-urg" id="orcUrg" hidden></div>
         <div class="orc-total"><span>Total</span><b id="orcTotal"></b></div>
       </aside>
     </div>
-    <div class="modal-foot">${novo ? "" : `<button type="button" class="btn btn-ghost danger" id="mDel">${ic("trash")}Excluir</button>`}<span class="spacer"></span>
+    <div class="modal-foot">${novo ? "" : `<button type="button" class="btn btn-ghost danger" id="mDel">${ic("trash")}Excluir</button>`}<button type="button" class="btn btn-urg" id="bUrg" title="Acrescentar taxa de urgência">⚡ <span>Taxa de urgência</span></button><span class="spacer"></span>
       <button type="button" class="btn btn-ghost" data-act="close-modal">Cancelar</button>
       ${!d.status || d.status === "Rascunho" ? `<button type="button" class="btn btn-ghost" id="bDraft">Salvar como rascunho</button>` : ""}
       <button type="button" class="btn btn-primary" id="bSave" title="Registra o orçamento como feito e já copia o texto">${ic("check")}Salvar</button>
       <button type="button" class="btn btn-ghost" id="bCopy">${ic("copy")}Copiar texto</button></div>
+    <div class="urg-pop" id="urgPop" hidden></div>
     ${datalists()}
   </form>`, "xl");
 
   const form = $("#modal-root form");
   const el = form.elements;
-  const val = () => ({ ...d, ...Object.fromEntries(new FormData(form)), itens, inclusos: incl.map((l) => l.trim()).filter(Boolean).join("\n") });
+  let urg = d.urgencia?.pct ? { ...d.urgencia } : null;
+  const val = () => ({ ...d, ...Object.fromEntries(new FormData(form)), itens, urgencia: urg, inclusos: incl.map((l) => l.trim()).filter(Boolean).join("\n") });
   const renderIncl = () => {
     $("#incl").innerHTML = incl.map((l, i) => `<div class="inc-row"><span class="inc-ck">${ic("check", "sm")}</span><input data-inc="${i}" value="${esc(l)}" placeholder="Descreva o item incluso"><button type="button" class="icon-btn" data-rminc="${i}" title="Remover">${ic("x")}</button></div>`).join("")
       + `<button type="button" class="btn btn-ghost sm add-inc" id="addInc">${ic("plus")}Adicionar item incluso</button>`;
@@ -2740,9 +2763,55 @@ function orcModal(o = {}, contatoId) {
     const v = val();
     $("#waPrev").innerHTML = waHTML(propostaTxt(v));
     $("#orcTotal").textContent = money(totalOrc(v));
+    const tx = taxaUrg(v);
+    $("#orcUrg").hidden = !tx;
+    $("#orcUrg").innerHTML = tx ? `<span>⚡ Urgência +${urg.pct}%</span><b>+ ${money(tx)}</b>` : "";
+    $("#bUrg").classList.toggle("on", !!urg);
+    $("#bUrg span").textContent = urg ? `Urgência +${urg.pct}%` : "Taxa de urgência";
     el.condicao_txt.closest(".field").style.display = el.condicao.value === "outro" ? "" : "none";
   };
   renderItens(); renderIncl(); refresh();
+
+  // formulário da taxa de urgência
+  const pop = $("#urgPop");
+  let tmp = null;
+  const pintarUrg = () => {
+    const c = URG_CONDS.find((x) => x.id === tmp.cond) || URG_CONDS[1];
+    const base = subtotalOrc({ itens }), tx = Math.round(base * tmp.pct) / 100;
+    pop.innerHTML = `<div class="urg-card" role="dialog" aria-label="Taxa de urgência">
+      <div class="modal-head"><h3>⚡ Taxa de urgência</h3><button type="button" class="icon-btn" data-urg="fechar" aria-label="Fechar">${ic("x")}</button></div>
+      <div class="urg-body">
+        <p class="muted small">Use quando o cliente precisa receber antes do prazo normal. A taxa aparece separada na proposta, para o cliente entender a diferença de valor.</p>
+        <h4 class="sec-t">Condição de entrega</h4>
+        <div class="urg-opts">${URG_CONDS.map((x) => `<button type="button" class="urg-opt ${x.id === c.id ? "on" : ""}" data-ucond="${x.id}">
+          <span class="uo-top"><b>${x.nome}</b><em>${x.sug[0]}% a ${x.sug[1]}%</em></span><small>${x.desc}</small><span class="uo-q">${x.quando}</span></button>`).join("")}</div>
+        <h4 class="sec-t">Acréscimo</h4>
+        <div class="urg-pcts">${URG_PCTS.map((p) => `<button type="button" class="chip ${p === tmp.pct ? "on" : ""} ${p >= c.sug[0] && p <= c.sug[1] ? "sug" : ""}" data-upct="${p}">${p}%</button>`).join("")}<span class="muted small">sugerido para esta condição: ${c.sug[0]}% a ${c.sug[1]}%</span></div>
+        <label class="field urg-prazo"><span>Seu prazo padrão (aparece na proposta)</span><input id="urgPrazo" value="${esc(tmp.prazo_padrao || "")}" placeholder="Ex.: 7 dias úteis"></label>
+        <div class="urg-calc"><div><span>Valor do serviço</span><b>${money(base)}</b></div><div><span>Taxa de urgência (+${tmp.pct}%)</span><b>+ ${money(tx)}</b></div><div class="t"><span>Valor com urgência</span><b>${money(base + tx)}</b></div></div>
+        <p class="muted small urg-dica">Se o pedido também for mais complexo que o normal, ajuste primeiro o valor do serviço e só depois aplique a urgência. O desconto, se houver, é aplicado depois.</p>
+      </div>
+      <div class="modal-foot">${urg ? `<button type="button" class="btn btn-ghost danger" data-urg="remover">Remover taxa</button>` : ""}<span class="spacer"></span>
+        <button type="button" class="btn btn-ghost" data-urg="fechar">Cancelar</button>
+        <button type="button" class="btn btn-urg on" data-urg="aplicar">Aplicar taxa</button></div>
+    </div>`;
+  };
+  $("#bUrg").onclick = () => {
+    if (!itens.length) { toast("Adicione um serviço antes da taxa de urgência", "err"); return; }
+    tmp = urg ? { ...urg } : { cond: "apertado", pct: 40, prazo_padrao: C.PROPOSTA?.prazo_padrao || "7 dias úteis" };
+    pintarUrg(); pop.hidden = false;
+  };
+  pop.addEventListener("input", (e) => { if (e.target.id === "urgPrazo") tmp.prazo_padrao = e.target.value; });
+  pop.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const cd = e.target.closest("[data-ucond]"), pc = e.target.closest("[data-upct]"), ac = e.target.closest("[data-urg]")?.dataset.urg;
+    if (cd) { tmp.cond = cd.dataset.ucond; const c = URG_CONDS.find((x) => x.id === tmp.cond); if (tmp.pct < c.sug[0] || tmp.pct > c.sug[1]) tmp.pct = c.sug[0]; pintarUrg(); }
+    if (pc) { tmp.pct = Number(pc.dataset.upct); pintarUrg(); }
+    if (ac === "fechar") pop.hidden = true;
+    if (ac === "remover") { urg = null; pop.hidden = true; refresh(); toast("Taxa de urgência removida"); }
+    if (ac === "aplicar") { urg = { ...tmp, prazo_padrao: (tmp.prazo_padrao || "").trim() }; pop.hidden = true; refresh(); }
+    if (e.target === pop) pop.hidden = true;
+  });
 
   $("#addServ").onchange = (e) => {
     const s = servDef(e.target.value);
@@ -2880,7 +2949,7 @@ async function aprovar(id) {
     const os = await DB.save("ordens", {
       numero: nextNum("ordens", "OS", 1000), cliente: o.cliente, telefone: o.telefone, servico: tituloOrc(o), instituicao: contatoDaOS(o)?.instituicao || "", curso: contatoDaOS(o)?.curso || o.curso || "",
       responsavel: o.responsavel || S.user.nome, prazo: o.prazo_entrega || addDays(todayISO(), 15), status: "Aguardando pagamento de entrada",
-      valor: total, obs: [itensOf(o).map(itemLabel).join("\n"), linhas(o.inclusos ?? o.escopo).map((l) => "• " + l).join("\n")].filter(Boolean).join("\n\n"), orcamento_id: o.id,
+      valor: total, obs: [taxaUrg(o) ? `⚡ URGENTE: ${urgCond(o)?.nome || "taxa de urgência"} (+${o.urgencia.pct}%)` : "", itensOf(o).map(itemLabel).join("\n"), linhas(o.inclusos ?? o.escopo).map((l) => "• " + l).join("\n")].filter(Boolean).join("\n\n"), orcamento_id: o.id,
     });
     for (const p of parcelas) {
       await DB.save("pagamentos", { cliente: o.cliente, telefone: o.telefone, valor: p.valor, vencimento: p.vencimento, descricao: `${os.numero} · ${p.d}`, ordem_id: os.id, forma: "PIX" });

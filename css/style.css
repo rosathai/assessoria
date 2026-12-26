@@ -864,3 +864,34 @@ input[readonly] { background: var(--bg); color: var(--text); }
 @media (max-width:1100px){.rel3{grid-template-columns:1fr}}
 
 .due-ok { background: var(--green-50); color: var(--green); }
+
+/* taxa de urgência no orçamento */
+.btn-urg { background: #fff4e5; color: #b45309; border: 1px solid #f5c27a; font-weight: 600; }
+.btn-urg:hover { background: #ffead0; }
+.btn-urg.on { background: #f59e0b; color: #fff; border-color: #f59e0b; }
+.btn-urg.on:hover { background: #e48c00; }
+.orc-urg { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0 0; padding: 7px 12px; border-radius: 10px; background: #fff4e5; color: #b45309; font-size: 13px; font-weight: 600; }
+.urg-pop { position: fixed; inset: 0; z-index: 300; background: rgba(20, 24, 56, .38); display: grid; place-items: center; padding: 16px; }
+.urg-pop[hidden] { display: none; }
+.urg-card { background: #fff; border-radius: 16px; width: 100%; max-width: 640px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(20, 24, 56, .3); animation: pop .18s; }
+.urg-body { padding: 4px 22px 14px; overflow: auto; }
+.urg-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.urg-opt { text-align: left; border: 1.5px solid var(--border); border-radius: 12px; padding: 10px 12px; background: #fff; cursor: pointer; display: flex; flex-direction: column; gap: 3px; font: inherit; color: var(--text, #1f2333); }
+.urg-opt:hover { border-color: #f5c27a; }
+.urg-opt.on { border-color: #f59e0b; background: #fffbeb; box-shadow: 0 0 0 3px rgba(245, 158, 11, .15); }
+.uo-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.uo-top em { font-style: normal; font-size: 11.5px; font-weight: 700; color: #b45309; background: #fff4e5; border-radius: 99px; padding: 2px 8px; white-space: nowrap; }
+.urg-opt small { color: var(--muted); font-size: 12px; }
+.uo-q { font-size: 12px; color: #4b4e66; }
+.urg-pcts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.urg-pcts .chip { padding: 6px 12px; font-size: 13px; }
+.urg-pcts .chip.sug { border-color: #f5c27a; color: #b45309; }
+.urg-pcts .chip.on { background: #f59e0b; border-color: #f59e0b; color: #fff; }
+.urg-pcts .muted { margin-left: 4px; }
+.urg-prazo { margin-top: 14px; }
+.urg-calc { margin-top: 14px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.urg-calc div { display: flex; justify-content: space-between; padding: 8px 14px; font-size: 13.5px; border-bottom: 1px solid var(--border); }
+.urg-calc div:last-child { border-bottom: 0; }
+.urg-calc .t { background: #fffbeb; font-weight: 700; color: #b45309; }
+.urg-dica { margin-top: 10px; }
+@media (max-width: 640px) { .urg-opts { grid-template-columns: 1fr; } }
