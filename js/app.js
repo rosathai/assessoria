@@ -812,7 +812,7 @@ function propostaTxt(o) {
     const c = urgCond(o);
     L.push(`🧾 *Valor do serviço:* ${money(subtotalOrc(o))}`);
     L.push(`⚡ *Taxa de urgência (+${o.urgencia.pct}%):* ${money(tx)}`);
-    const motivo = [c ? `${c.nome} (${c.desc}).` : "", (o.urgencia.prazo_padrao || "").trim() ? `Nosso prazo padrão é de ${o.urgencia.prazo_padrao.trim()}.` : ""].filter(Boolean).join(" ");
+    const motivo = [c ? `${c.nome} (${c.desc}).` : "", `${(o.urgencia.prazo_padrao || "").trim() ? `Nosso prazo padrão é de ${o.urgencia.prazo_padrao.trim()} para produção, seguindo a distribuição em nossa agenda. ` : ""}Devido à urgência, é cobrado adicional.`].filter(Boolean).join(" ");
     if (motivo) L.push(motivo);
     L.push("");
   }
