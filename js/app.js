@@ -286,6 +286,7 @@ const NAV = [
   { group: "orcamentos", label: "Orçamentos", icon: "file", items: [
     { act: "novo-orc", label: "Novo orçamento" },
     { id: "orcamentos", label: "Acompanhar propostas", badge: () => T("orcamentos").filter((o) => o.status === "Enviado" && -diffDays((o.enviado_em || o.created_at || todayISO()).slice(0, 10)) >= 3).length },
+    { id: "orcrel", label: "Relatório de propostas" },
   ] },
   { group: "os", label: "Ordens de serviço", icon: "layers", items: [
     { act: "nova-os", label: "Nova ordem de serviço" },
@@ -767,10 +768,10 @@ function itemLabel(i) {
 }
 function condTxt(o, total) {
   const rod = C.PROPOSTA?.forma_pagamento || "Pagamento via Pix ou cartão de crédito.";
-  if (o.condicao === "avista") return `À vista. ${rod}`;
-  if (o.condicao === "outro") return `${(o.condicao_txt || "A combinar.").trim()} ${rod}`;
+  if (o.condicao === "avista") return `À vista.\n${rod}`;
+  if (o.condicao === "outro") return `${(o.condicao_txt || "A combinar.").trim()}\n${rod}`;
   const a = Math.round(total * 50) / 100;
-  return `50% de entrada (${money(a)}) e 50% (${money(total - a)}) na entrega. ${rod}`;
+  return `50% de entrada (${money(a)}) e 50% (${money(total - a)}) na entrega.\n${rod}`;
 }
 function propostaTxt(o) {
   const it = itensOf(o);
@@ -789,10 +790,10 @@ function propostaTxt(o) {
   const inc = linhas(o.inclusos ?? o.escopo);
   if (inc.length) { L.push("*O que está incluso:*"); inc.forEach((l) => L.push(`✅ ${l}`)); L.push(""); }
   L.push(desc ? `💰 *Valor do investimento:* de ~${money(subtotalOrc(o))}~ por *${money(tot)}*` : `💰 *Valor do investimento:* ${money(tot)}`);
-  L.push(`📅 *Prazo de entrega:* ${o.prazo_entrega ? fmtDateFull(o.prazo_entrega) : "A combinar"}`);
-  L.push(`💳 *Condições de pagamento:* ${condTxt(o, tot)}`);
+  L.push("", `📅 *Prazo de entrega:* ${o.prazo_entrega ? fmtDateFull(o.prazo_entrega) : "A combinar"}`);
+  L.push("", `💳 *Condições de pagamento:*`, condTxt(o, tot));
   const obs = linhas(o.observacoes ?? PADRAO_OBS());
-  if (obs.length) { L.push(""); obs.forEach((l) => L.push(`• ${l}`)); }
+  if (obs.length) { L.push("", "OBSERVAÇÃO:"); obs.forEach((l) => L.push(`• ${l}`)); }
   L.push("", `⏳ Proposta válida até ${fmtDateFull(validadeOrc(o))}.`);
   return L.join("\n");
 }
@@ -1059,6 +1060,102 @@ function planilhaRelOS() {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(xlsxBlob(folhas));
   a.download = per.tudo ? "relatorio-pedidos.xlsx" : `relatorio-pedidos-${per.de}-a-${per.ate}.xlsx`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  toast("Planilha do relatório gerada");
+}
+
+/* ----- Orçamentos: relatório de propostas ----- */
+function instDoOrc(o) {
+  const c = contatoDaOS(o);
+  if (c?.instituicao) return c.instituicao.trim();
+  const partes = String(o.curso || "").split(/\s[·–-]\s/);
+  if (partes.length > 1) return partes.slice(1).join(" – ").trim();
+  const t = tituloOrc(o);
+  if (catServ(t) === "Projeto de Extensão" && t.includes(" – ")) return t.split(" – ").slice(1).join(" – ").replace(/\s*\(.*\)\s*$/, "").trim();
+  return "Não informada";
+}
+const cursoDoOrc = (o) => contatoDaOS(o)?.curso?.trim() || String(o.curso || "").split(/\s[·–-]\s/)[0].trim() || "Não informado";
+function rankOrc(list, fn) {
+  const m = new Map();
+  const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  list.forEach((o) => {
+    const k = String(fn(o) || "—").trim(), key = norm(k);
+    const e = m.get(key) || { k, e: 0, a: 0, r: 0, v: 0, va: 0, sem: SEM_INFO.includes(k) };
+    if (k === k.toUpperCase() && e.k !== e.k.toUpperCase()) e.k = k;
+    e.e++; e.v += totalOrc(o);
+    if (o.status === "Aceito") { e.a++; e.va += totalOrc(o); }
+    if (o.status === "Recusado" || o.status === "Sem retorno") e.r++;
+    m.set(key, e);
+  });
+  return [...m.values()].sort((a, b) => a.sem - b.sem || b.e - a.e || b.a - a.a);
+}
+function dadosRelOrc() {
+  const per = periodo("orr", "ano");
+  const env = T("orcamentos").filter((o) => o.status !== "Rascunho" && per.dentro(dataEnvio(o)));
+  const ace = env.filter((o) => o.status === "Aceito");
+  const tempos = ace.map((o) => o.aceito_em && dataEnvio(o) ? diffDays(o.aceito_em.slice(0, 10)) - diffDays(dataEnvio(o)) : null).filter((x) => x !== null && x >= 0);
+  const motivos = MOTIVOS_PERDA.map((m) => { const l = env.filter((o) => o.status === "Recusado" && (o.motivo_perda || "Outro") === m); return { k: m, n: l.length, v: sum(l, totalOrc) }; }).filter((x) => x.n).sort((a, b) => b.n - a.n);
+  return { per, env, ace, tempos, motivos, servs: rankOrc(env, tituloOrc), cats: rankOrc(env, (o) => catServ(tituloOrc(o))), insts: rankOrc(env, instDoOrc), cursos: rankOrc(env, cursoDoOrc) };
+}
+PAGES.orcrel = () => {
+  const { per, env, ace, tempos, motivos, servs, cats, insts, cursos } = dadosRelOrc();
+  const vEnv = sum(env, totalOrc), vAce = sum(ace, totalOrc);
+  const tempoMed = tempos.length ? Math.round(tempos.reduce((s, x) => s + x, 0) / tempos.length) : null;
+  const melhor = cats.filter((x) => x.e >= 2).sort((a, b) => pct(b.a, b.e) - pct(a.a, a.e) || b.e - a.e)[0];
+  const tabela = (rk, titulo, lim = 8) => rk.length ? `<div class="table-wrap"><table class="tbl mini conv-tbl"><thead><tr><th>${titulo}</th><th class="r">Env.</th><th class="r">Aceitas</th><th class="r">Conv.</th></tr></thead>
+    <tbody>${rk.slice(0, lim).map((x) => `<tr><td class="conv-serv" title="${esc(x.k)}">${esc(x.k)}${x.va ? `<small class="muted rel-sub">${money(x.va)} fechados</small>` : ""}</td><td class="r">${x.e}</td><td class="r">${x.a}</td><td class="r"><b>${pct(x.a, x.e)}%</b></td></tr>`).join("")}</tbody></table></div>
+    ${rk.length > lim ? `<p class="muted small">+ ${rk.length - lim} outro(s) na planilha.</p>` : ""}` : '<p class="muted small">Nenhuma proposta enviada no período.</p>';
+  const meses = [];
+  if (env.length) { const ms = env.map((o) => dataEnvio(o).slice(0, 7)).filter(Boolean).sort(); for (let m = (per.tudo ? ms[0] : per.de.slice(0, 7)); m <= (per.tudo ? ms[ms.length - 1] : per.ate.slice(0, 7)); m = addMes(m, 1)) meses.push(m); }
+  const porMes = meses.map((m) => { const e = env.filter((o) => dataEnvio(o).startsWith(m)); return { m, e: e.length, a: e.filter((o) => o.status === "Aceito").length }; });
+  const maxN = Math.max(1, ...porMes.map((x) => x.e));
+  const maxM = Math.max(1, ...motivos.map((x) => x.n));
+  return `
+  <div class="page-head"><div><h2>Relatório de propostas</h2><p>Quais propostas mais saem, para quais instituições e cursos, e quanto delas vira contrato. Conta as propostas enviadas no período.</p></div>
+    <button class="btn btn-primary" data-act="orcrel-xlsx">${ic("down")}Gerar planilha Excel</button></div>
+  <div class="card per-bar">
+    ${sel("orrPer", "Período (data de envio)", PERIODOS_ORC(), S.f.orrPer || "ano")}
+    ${S.f.orrPer === "custom" ? `<label class="fsel"><span>De</span><input type="date" data-chg="filtro" data-k="orrDe" value="${per.de}"></label><label class="fsel"><span>Até</span><input type="date" data-chg="filtro" data-k="orrAte" value="${per.ate}"></label>` : ""}
+    <span class="muted small">${per.tudo ? "Todas as propostas enviadas" : `${fmtDateFull(per.de)} a ${fmtDateFull(per.ate)}`}</span>
+  </div>
+  <section class="kpis">
+    ${kpi("file", "Propostas enviadas", env.length, "violet", `${money(vEnv)} orçados`)}
+    ${kpi("check", "Taxa de conversão", pct(ace.length, env.length) + "%", "teal", `${ace.length} aceita(s) · ${pct(vAce, vEnv)}% em valor`)}
+    ${kpi("money", "Valor fechado", money(vAce), "green", `ticket médio ${money(ace.length ? vAce / ace.length : 0)}`)}
+    ${kpi("clock", "Tempo até o aceite", tempoMed === null ? "—" : `${tempoMed} dia${tempoMed === 1 ? "" : "s"}`, "amber", melhor ? `converte mais: ${esc(melhor.k)} (${pct(melhor.a, melhor.e)}%)` : "média entre envio e aceite")}
+  </section>
+  <div class="fin-grid">
+    <div class="card"><div class="card-head"><h3>Por tipo de serviço</h3><span class="muted small">${cats.length} tipo(s)</span></div>${tabela(cats, "Tipo")}
+      <p class="muted small">Agrupa variações do mesmo serviço. Ex.: todos os Projetos de Extensão somam juntos.</p></div>
+    <div class="card"><div class="card-head"><h3>Instituições</h3><span class="muted small">${insts.length}</span></div>${tabela(insts, "Instituição")}
+      <p class="muted small">Vem do cadastro do cliente ou do campo curso da proposta.</p></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Propostas por serviço</h3><span class="muted small">${servs.length} serviço(s)</span></div>
+    ${servs.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>#</th><th>Serviço</th><th class="r">Enviadas</th><th class="r">Aceitas</th><th class="r">Perdidas</th><th class="r">Conversão</th><th class="r">Valor orçado</th><th class="r">Valor aceito</th></tr></thead>
+      <tbody>${servs.map((x, i) => `<tr><td class="muted">${i + 1}º</td><td><b>${esc(x.k)}</b></td><td class="r"><b>${x.e}</b></td><td class="r">${x.a}</td><td class="r">${x.r}</td><td class="r"><b>${pct(x.a, x.e)}%</b></td><td class="r">${money(x.v)}</td><td class="r">${money(x.va)}</td></tr>`).join("")}</tbody></table></div>` : empty("Nenhuma proposta enviada neste período.")}
+  </div>
+  <div class="fin-grid">
+    <div class="card"><div class="card-head"><h3>Cursos</h3><span class="muted small">${cursos.length}</span></div>${tabela(cursos, "Curso")}</div>
+    <div class="card"><div class="card-head"><h3>Por que perdemos</h3><span class="muted small">${sum(motivos, (x) => x.n)}</span></div>
+      ${motivos.length ? `<div class="motivos">${motivos.map((x) => `<div><span>${esc(x.k)}</span><div class="fb"><i class="r" style="width:${(x.n / maxM) * 100}%"></i></div><b>${x.n}</b></div>`).join("")}</div><p class="muted small">Valor perdido: <b>${money(sum(motivos, (x) => x.v))}</b></p>` : '<p class="muted small">Nenhuma recusa no período.</p>'}
+      ${porMes.length > 1 ? `<h4 class="af-tit">Enviadas por mês <span class="muted small">(aceitas entre parênteses)</span></h4><div class="pchart rel-chart">${porMes.map((x) => `<div class="pc-col" title="${mesLabel(x.m)}: ${x.e} enviada(s), ${x.a} aceita(s) · ${pct(x.a, x.e)}%"><span class="pc-n">${x.e ? `${x.e} (${x.a})` : ""}</span><div class="pc-bar"><i style="height:${(x.e / maxN) * 100}%"></i></div><span class="pc-l">${mesCurto(x.m)}</span></div>`).join("")}</div>` : ""}
+    </div>
+  </div>`;
+};
+function planilhaRelOrc() {
+  const { per, env, motivos, servs, cats, insts, cursos } = dadosRelOrc();
+  const rk = (nome, titulo, lista) => { const f = xFolha(nome); f.congelar = 1; xTabela(f, 1, 0, [{ t: titulo, w: 34 }, { t: "Enviadas", type: "int", soma: 1 }, { t: "Aceitas", type: "int", soma: 1 }, { t: "Recusadas / sem retorno", type: "int", soma: 1 }, { t: "Conversão (%)", type: "int" }, { t: "Valor orçado", type: "money", soma: 1 }, { t: "Valor aceito", type: "money", soma: 1 }], lista.map((x) => [x.k, x.e, x.a, x.r, pct(x.a, x.e), x.v, x.va])); return f; };
+  const mot = xFolha("Motivos de perda"); mot.congelar = 1;
+  xTabela(mot, 1, 0, [{ t: "Motivo", w: 32 }, { t: "Propostas", type: "int", soma: 1 }, { t: "Valor perdido", type: "money", soma: 1 }], motivos.map((x) => [x.k, x.n, x.v]));
+  const det = xFolha("Propostas do período"); det.congelar = 1;
+  xTabela(det, 1, 0, [{ t: "Nº" }, { t: "Envio", type: "date" }, { t: "Cliente", w: 22 }, { t: "Serviço", w: 32 }, { t: "Tipo", w: 20 }, { t: "Instituição", w: 22 }, { t: "Curso", w: 20 }, { t: "Situação", w: 16 }, { t: "Motivo da perda", w: 26 }, { t: "Valor", type: "money", soma: 1 }],
+    env.slice().sort((a, b) => dataEnvio(a).localeCompare(dataEnvio(b))).map((o) => [o.numero || "", dataEnvio(o), o.cliente || "", tituloOrc(o), catServ(tituloOrc(o)), instDoOrc(o), cursoDoOrc(o), o.status || "", o.motivo_perda || "", totalOrc(o)]));
+  const folhas = [rk("Serviços", "Serviço", servs), rk("Tipos de serviço", "Tipo", cats), rk("Instituições", "Instituição", insts), rk("Cursos", "Curso", cursos), mot, det];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(xlsxBlob(folhas));
+  a.download = per.tudo ? "relatorio-propostas.xlsx" : `relatorio-propostas-${per.de}-a-${per.ate}.xlsx`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   toast("Planilha do relatório gerada");
@@ -2865,6 +2962,7 @@ const ACT = {
   "fin-xlsx": () => planilhaFinanceiro(),
   "pv-novo": () => pvBuscar(),
   "osrel-xlsx": () => planilhaRelOS(),
+  "orcrel-xlsx": () => planilhaRelOrc(),
   "pv-escolher": (d) => { closeModal(); chamadoNovoModal(d.id); },
   "pv-os": (d) => { closeModal(); chamadoNovoModal(d.id); },
   "pv-abrir": (d) => { closeModal(); chamadoModal(d.oid, d.id); },
