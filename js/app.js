@@ -69,6 +69,9 @@ const pessoa = (n) => n ? `<span class="who">${avatar(n)}${esc(n)}</span>` : '<s
 const ORIGENS = ["WhatsApp", "Instagram", "Indicação", "Site", "Outro"];
 const FORMAS = ["PIX", "Cartão de crédito", "Boleto", "Transferência", "Dinheiro"];
 
+// O.S. já produzida (entregue ao cliente): o prazo de produção não conta mais como atraso
+const entregueOS = (o) => ["Aguardando pagamento", "Finalizado"].includes(o.status);
+const prazoOS = (o) => o.status === "Aguardando pagamento" ? `<span class="due due-ok">${ic("check", "sm")}Entregue${o.prazo ? ` · ${fmtDate(o.prazo)}` : ""}</span>` : prazoBadge(o.prazo, o.status === "Finalizado");
 function prazoBadge(iso, done) {
   if (!iso) return '<span class="muted">—</span>';
   if (done) return `<span class="due">${fmtDate(iso)}</span>`;
@@ -289,7 +292,7 @@ const NAV = [
   ] },
   { group: "os", label: "Ordens de serviço", icon: "layers", items: [
     { act: "nova-os", label: "Nova ordem de serviço" },
-    { id: "producao", label: "Todas as ordens", badge: () => osAbertas().filter((o) => o.prazo && diffDays(o.prazo) < 0).length },
+    { id: "producao", label: "Todas as ordens", badge: () => osAbertas().filter((o) => !entregueOS(o) && o.prazo && diffDays(o.prazo) < 0).length },
     { id: "posvenda", label: "Pós-venda", badge: () => chamados().filter((c) => c.status !== "Resolvido").length },
     { id: "agenda", label: "Agenda de entregas" },
     { id: "osrel", label: "Relatório de pedidos" },
@@ -403,21 +406,22 @@ PAGES.inicio = () => {
   const fu = followups();
   const fuHoje = fu.filter((c) => diffDays(c.proximo_retorno) <= 0);
   const abertas = osAbertas();
-  const semana = abertas.filter((o) => o.prazo && diffDays(o.prazo) >= 0 && diffDays(o.prazo) <= 7);
-  const atrasadas = abertas.filter((o) => o.prazo && diffDays(o.prazo) < 0);
+  const emProd = abertas.filter((o) => !entregueOS(o));
+  const semana = emProd.filter((o) => o.prazo && diffDays(o.prazo) >= 0 && diffDays(o.prazo) <= 7);
+  const atrasadas = emProd.filter((o) => o.prazo && diffDays(o.prazo) < 0);
   const minhas = abertas.filter((o) => o.responsavel === nome);
   const pags = M(T("pagamentos"));
   const mes = todayISO().slice(0, 7);
   const aReceber = pags.filter((p) => !p.pago_em && p.vencimento && p.vencimento.slice(0, 7) <= mes);
   const recebido = sum(pags.filter((p) => p.pago_em?.startsWith(mes)), (p) => p.valor);
   const vencidas = pags.filter((p) => parcSt(p) === "Atrasado" || (!p.pago_em && diffDays(p.vencimento) === 0));
-  const entregasHoje = abertas.filter((o) => o.prazo === todayISO()).length;
+  const entregasHoje = emProd.filter((o) => o.prazo === todayISO()).length;
 
   // Foco de hoje
   const pvFoco = chamados().filter((c) => c.status !== "Resolvido").sort((a, b) => (a.prazo || "9").localeCompare(b.prazo || "9"));
   const itens = [
     ...atrasadas.map((o) => ({ ord: 0, html: focoOS(o, "late") })),
-    ...abertas.filter((o) => o.prazo && diffDays(o.prazo) >= 0 && diffDays(o.prazo) <= 1).map((o) => ({ ord: 1, html: focoOS(o) })),
+    ...emProd.filter((o) => o.prazo && diffDays(o.prazo) >= 0 && diffDays(o.prazo) <= 1).map((o) => ({ ord: 1, html: focoOS(o) })),
     ...fuHoje.sort((a, b) => a.proximo_retorno.localeCompare(b.proximo_retorno)).map((o) => ({ ord: 2, html: focoFU(o) })),
     ...vencidas.map((p) => ({ ord: 3, html: focoPag(p) })),
     ...pvFoco.map((c) => ({ ord: pvAtrasado(c) ? 0 : 1, html: focoPV(c) })),
@@ -430,7 +434,7 @@ PAGES.inicio = () => {
   if (atrasadas.length) frase.push(`<b>${atrasadas.length}</b> entrega${atrasadas.length > 1 ? "s" : ""} atrasada${atrasadas.length > 1 ? "s" : ""}`);
   const resumo = frase.length ? `Hoje você tem ${frase.join(", ").replace(/, ([^,]*)$/, " e $1")}.` : "Nada urgente por aqui. Bom momento para adiantar a produção ✨";
 
-  const prox = abertas.filter((o) => o.prazo && diffDays(o.prazo) >= 0).sort((a, b) => a.prazo.localeCompare(b.prazo)).slice(0, 6);
+  const prox = emProd.filter((o) => o.prazo && diffDays(o.prazo) >= 0).sort((a, b) => a.prazo.localeCompare(b.prazo)).slice(0, 6);
   const maxFin = Math.max(recebido, sum(aReceber, (p) => p.valor), 1);
 
   return `
@@ -974,7 +978,7 @@ function osCard(o) {
     <div class="kc-top"><span class="mono">${esc(o.numero || "")}</span>${avatar(o.responsavel)}</div>
     <b>${esc(o.cliente)}</b><span class="muted small">${esc(o.servico || "")}</span>${pvTag(o)}
     ${o.status !== "Finalizado" ? `<span class="kc-ck ${checkFeitos(o) === CHECK_OS.length ? "ok" : ""}" title="Checklist">${ic("check", "sm")}${checkFeitos(o)}/${CHECK_OS.length}</span>` : ""}
-    <div class="kc-foot">${prazoBadge(o.prazo, fin)}${fasePill(pg.fase)}${ENTREGA_ST.includes(o.status) ? `<button class="kc-msg" data-act="msg-entrega" data-id="${o.id}" title="Mensagem de entrega para o WhatsApp">${ic("chat", "sm")}Mensagem</button>` : ""}</div>
+    <div class="kc-foot">${prazoOS(o)}${fasePill(pg.fase)}${ENTREGA_ST.includes(o.status) ? `<button class="kc-msg" data-act="msg-entrega" data-id="${o.id}" title="Mensagem de entrega para o WhatsApp">${ic("chat", "sm")}Mensagem</button>` : ""}</div>
     ${pg.total ? payBar(pg) : ""}
   </div>`;
 }
@@ -1379,7 +1383,7 @@ PAGES.producao = () => {
       if (!f.prodPrazo) return true;
       if (!o.prazo) return false;
       const d = diffDays(o.prazo);
-      return { atrasadas: d < 0 && o.status !== "Finalizado", hoje: d === 0, semana: d >= 0 && d <= 7, mes: d >= 0 && d <= 30 }[f.prodPrazo];
+      return { atrasadas: d < 0 && !entregueOS(o), hoje: d === 0, semana: d >= 0 && d <= 7, mes: d >= 0 && d <= 30 }[f.prodPrazo];
     })
     .filter((o) => match(o, "producao", ["cliente", "numero", "servico", "instituicao"]));
   const list = semEtapa
@@ -1436,7 +1440,7 @@ PAGES.producao = () => {
         <td><div class="cell-main"><b>${esc(o.cliente)}${pvTag(o)}</b><span>${esc(o.instituicao || "")}</span></div></td>
         <td>${esc(o.servico)}</td>
         <td>${pessoa(o.responsavel)}</td>
-        <td>${prazoBadge(o.prazo, o.status === "Finalizado")}</td>
+        <td>${prazoOS(o)}</td>
         <td><select class="status-sel sel-${ST.os[o.status] || "gray"}" data-stop data-chg="os-status" data-id="${o.id}">${etapas.map((e) => `<option ${e === o.status ? "selected" : ""}>${e}</option>`).join("")}</select></td>
         <td><div class="cell-main">${fasePill(pg.fase)}<span>${pg.total ? `${money(pg.pago)} de ${money(pg.total)}` : "—"}</span></div></td>
         <td class="r nowrap">${ENTREGA_ST.includes(o.status) ? `<button class="icon-btn" data-act="msg-entrega" data-id="${o.id}" title="Mensagem de entrega">${ic("copy")}</button>` : ""}${pg.falta > 0 ? `<button class="icon-btn" data-act="receber-os" data-id="${o.id}" title="Registrar pagamento">${ic("money")}</button>` : ""}<a class="icon-btn" data-stop href="${gcalLink(o)}" target="_blank" rel="noopener" title="Agendar produção no Google Agenda">${ic("calendar")}</a>${waBtn(o.telefone)}</td>
@@ -1635,7 +1639,7 @@ PAGES.agenda = () => {
     const dow = new Date(iso + "T12:00").getDay();
     cells += `<div class="day ${iso === hoje ? "today" : ""} ${dow === 0 || dow === 6 ? "wknd" : ""}">
       <span class="dnum">${d}</span>
-      ${list.slice(0, 3).map((o) => `<button class="ev ev-${pessoaIdx(o.responsavel) % 3} ${o.status === "Finalizado" ? "done" : ""} ${o.status !== "Finalizado" && diffDays(o.prazo) < 0 ? "late" : ""}" data-act="edit-os" data-id="${o.id}" title="${esc(`${o.numero} · ${o.cliente} · ${o.servico} · ${o.status}`)}">${esc(o.cliente.split(" ")[0])} · ${esc(o.servico)}</button>`).join("")}
+      ${list.slice(0, 3).map((o) => `<button class="ev ev-${pessoaIdx(o.responsavel) % 3} ${o.status === "Finalizado" ? "done" : ""} ${!entregueOS(o) && diffDays(o.prazo) < 0 ? "late" : ""}" data-act="edit-os" data-id="${o.id}" title="${esc(`${o.numero} · ${o.cliente} · ${o.servico} · ${o.status}`)}">${esc(o.cliente.split(" ")[0])} · ${esc(o.servico)}</button>`).join("")}
       ${list.length > 3 ? `<button class="ev more" data-act="dia" data-v="${iso}">+${list.length - 3} mais</button>` : ""}
       ${pvDia.map((c) => `<button class="ev ev-pv ${c.status === "Resolvido" ? "done" : ""}" data-act="pv-abrir" data-oid="${c.o.id}" data-id="${c.id}" title="${esc(`${c.numero} · ${c.o.numero} · ${c.o.cliente} · ${c.tipo} · ${c.status}`)}">PV · ${esc(c.o.cliente.split(" ")[0])}</button>`).join("")}
     </div>`;
@@ -1659,7 +1663,7 @@ PAGES.agenda = () => {
   <div class="card">
     <div class="card-head"><h3>Entregas do mês</h3><span class="muted">${doMes.length}</span></div>
     ${doMes.length ? `<div class="table-wrap"><table class="tbl"><tbody>${doMes.map((o) => `<tr data-act="edit-os" data-id="${o.id}" class="${o.status === "Finalizado" ? "done" : ""}">
-      <td>${prazoBadge(o.prazo, o.status === "Finalizado")}</td><td><b>${esc(o.cliente)}</b></td><td>${esc(o.servico)}</td><td>${pessoa(o.responsavel)}</td><td>${pill(o.status, "os")}</td></tr>`).join("")}</tbody></table></div>` : empty("Sem entregas neste mês.")}
+      <td>${prazoOS(o)}</td><td><b>${esc(o.cliente)}</b></td><td>${esc(o.servico)}</td><td>${pessoa(o.responsavel)}</td><td>${pill(o.status, "os")}</td></tr>`).join("")}</tbody></table></div>` : empty("Sem entregas neste mês.")}
   </div>
   ${pvs.length ? `<div class="card">
     <div class="card-head"><h3>Pós-venda no mês</h3><span class="muted">${pvs.length}</span></div>
