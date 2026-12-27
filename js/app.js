@@ -58,7 +58,7 @@ const ic = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="no
 const ST = {
   contato: { "Novo": "violet", "Em atendimento": "green", "Aguardando informações": "amber", "Orçamento enviado": "blue", "Fechado": "green", "Perdido": "gray" },
   orcamento: { "Rascunho": "gray", "Enviado": "blue", "Sem retorno": "dark", "Aceito": "green", "Recusado": "red" },
-  os: { "Aguardando pagamento de entrada": "blue", "Aguardando início": "gray", "Em produção": "violet", "Em revisão": "amber", "Aguardando pagamento": "teal", "Finalizado": "green" },
+  os: { "Aguardando pagamento de entrada": "blue", "Aguardando início": "gray", "Em produção": "violet", "Em revisão": "amber", "Pausado": "red", "Aguardando pagamento": "teal", "Finalizado": "green" },
 };
 ST.situacao = { Estudando: "green", Formado: "violet", Inativo: "gray" };
 const SITUACOES = Object.keys(ST.situacao);
@@ -71,7 +71,11 @@ const FORMAS = ["PIX", "Cartão de crédito", "Boleto", "Transferência", "Dinhe
 
 // O.S. já produzida (entregue ao cliente): o prazo de produção não conta mais como atraso
 const entregueOS = (o) => ["Aguardando pagamento", "Finalizado"].includes(o.status);
+// O.S. pausada: o prazo fica suspenso enquanto espera o aluno
+const MOTIVOS_PAUSA = ["Aguardando informações", "Aguardando material do aluno", "Pausado a pedido do aluno", "Aguardando pagamento", "Outro"];
+const semAtraso = (o) => entregueOS(o) || o.status === "Pausado";
 const prazoOS = (o) => {
+  if (o.status === "Pausado") return `<span class="due due-pausa" title="${esc([o.pausa_motivo, o.pausa_detalhe].filter(Boolean).join(" · "))}">⏸ ${esc(o.pausa_motivo || "Pausado")}${o.pausado_em ? ` · desde ${fmtDate(o.pausado_em)}` : ""}</span>`;
   const tag = { "Aguardando pagamento": "Link enviado", "Finalizado": "Entregue" }[o.status];
   return tag ? `<span class="due due-ok">${ic("check", "sm")}${tag}${o.prazo ? ` · ${fmtDate(o.prazo)}` : ""}</span>` : prazoBadge(o.prazo);
 };
@@ -411,7 +415,7 @@ PAGES.inicio = () => {
   const abertas = osAbertas();
   const emProd = abertas.filter((o) => !entregueOS(o));
   const semana = emProd.filter((o) => o.prazo && diffDays(o.prazo) >= 0 && diffDays(o.prazo) <= 7);
-  const atrasadas = emProd.filter((o) => o.prazo && diffDays(o.prazo) < 0);
+  const atrasadas = emProd.filter((o) => o.prazo && diffDays(o.prazo) < 0 && !semAtraso(o));
   const minhas = abertas.filter((o) => o.responsavel === nome);
   const pags = M(T("pagamentos"));
   const mes = todayISO().slice(0, 7);
@@ -990,6 +994,7 @@ const ETAPA_DICA = {
   "Aguardando início": "ainda não começou",
   "Em produção": "em andamento",
   "Em revisão": "ajustes e revisão",
+  "Pausado": "parado · aguardando o aluno",
   "Aguardando pagamento": "concluída · link liberado",
   "Finalizado": "quitada · arquivo liberado",
 };
@@ -1410,7 +1415,7 @@ PAGES.producao = () => {
       if (!f.prodPrazo) return true;
       if (!o.prazo) return false;
       const d = diffDays(o.prazo);
-      return { atrasadas: d < 0 && !entregueOS(o), hoje: d === 0, semana: d >= 0 && d <= 7, mes: d >= 0 && d <= 30 }[f.prodPrazo];
+      return { atrasadas: d < 0 && !semAtraso(o), hoje: d === 0, semana: d >= 0 && d <= 7, mes: d >= 0 && d <= 30 }[f.prodPrazo];
     })
     .filter((o) => match(o, "producao", ["cliente", "numero", "servico", "instituicao"]));
   const list = semEtapa
@@ -1504,13 +1509,30 @@ async function mudarEtapa(id, novo) {
   const o = DB.get("ordens", id);
   if (!o || o.status === novo) return render();
   if (novo === "Aguardando pagamento") return concluirModal(o);
+  if (novo === "Pausado") return pausarModal(o);
   const pg = pagOS(o);
   if (novo === "Finalizado" && pg.falta > 0 && !confirm(`Ainda falta receber ${money(pg.falta)} deste pedido.\nFinalizar e liberar o arquivo mesmo assim?`)) return render();
   try {
-    await DB.save("ordens", { ...o, status: novo, ...(novo === "Finalizado" ? { finalizado_em: todayISO(), arquivo_liberado_em: todayISO() } : {}) });
+    await DB.save("ordens", { ...o, status: novo, ...(novo === "Finalizado" ? { finalizado_em: todayISO(), arquivo_liberado_em: todayISO() } : {}), ...(o.status === "Pausado" ? { pausa_motivo: "", pausa_detalhe: "", pausado_em: "" } : {}) });
     toast(`${o.numero || "Ordem"} → ${novo}`);
   } catch (e) { toast(e.message, "err"); }
   render();
+}
+function pausarModal(o) {
+  formModal({
+    title: `Pausar ${esc(o.numero || "ordem")} · ${esc(o.cliente || "")}`,
+    fields: [
+      { name: "pausa_motivo", label: "Motivo", type: "select", options: MOTIVOS_PAUSA, required: true },
+      { name: "pausa_detalhe", label: "Detalhe (opcional)", full: true, ph: "Ex.: aguardando o tema e as normas da faculdade" },
+    ],
+    data: { pausa_motivo: "Aguardando informações" },
+    extra: `<p class="muted small">Enquanto estiver pausada, a ordem não aparece como atrasada. Para retomar, é só mudar a etapa de novo.</p>`,
+    saveLabel: "Pausar",
+    onSave: async (d) => {
+      await DB.save("ordens", { ...o, status: "Pausado", pausa_motivo: d.pausa_motivo, pausa_detalhe: d.pausa_detalhe || "", pausado_em: todayISO(), etapa_antes_pausa: o.status });
+      toast(`${o.numero || "Ordem"} pausada · ${d.pausa_motivo}`);
+    },
+  });
 }
 function msgModal(titulo, txt, tel, intro = "") {
   const l = waLink(tel, txt);
@@ -1680,7 +1702,7 @@ PAGES.agenda = () => {
     const dow = new Date(iso + "T12:00").getDay();
     cells += `<div class="day ${iso === hoje ? "today" : ""} ${dow === 0 || dow === 6 ? "wknd" : ""}">
       <span class="dnum">${d}</span>
-      ${list.slice(0, 3).map((o) => `<button class="ev ev-${pessoaIdx(o.responsavel) % 3} ${o.status === "Finalizado" ? "done" : ""} ${!entregueOS(o) && diffDays(o.prazo) < 0 ? "late" : ""}" data-act="edit-os" data-id="${o.id}" title="${esc(`${o.numero} · ${o.cliente} · ${o.servico} · ${o.status}`)}">${esc(o.cliente.split(" ")[0])} · ${esc(o.servico)}</button>`).join("")}
+      ${list.slice(0, 3).map((o) => `<button class="ev ev-${pessoaIdx(o.responsavel) % 3} ${o.status === "Finalizado" ? "done" : ""} ${!semAtraso(o) && diffDays(o.prazo) < 0 ? "late" : ""}" data-act="edit-os" data-id="${o.id}" title="${esc(`${o.numero} · ${o.cliente} · ${o.servico} · ${o.status}`)}">${esc(o.cliente.split(" ")[0])} · ${esc(o.servico)}</button>`).join("")}
       ${list.length > 3 ? `<button class="ev more" data-act="dia" data-v="${iso}">+${list.length - 3} mais</button>` : ""}
       ${pvDia.map((c) => `<button class="ev ev-pv ${c.status === "Resolvido" ? "done" : ""}" data-act="pv-abrir" data-oid="${c.o.id}" data-id="${c.id}" title="${esc(`${c.numero} · ${c.o.numero} · ${c.o.cliente} · ${c.tipo} · ${c.status}`)}">PV · ${esc(c.o.cliente.split(" ")[0])}</button>`).join("")}
     </div>`;
