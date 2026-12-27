@@ -73,6 +73,8 @@ const FORMAS = ["PIX", "Cartão de crédito", "Boleto", "Transferência", "Dinhe
 const entregueOS = (o) => ["Aguardando pagamento", "Finalizado"].includes(o.status);
 // O.S. pausada: o prazo fica suspenso enquanto espera o aluno
 const MOTIVOS_PAUSA = ["Aguardando informações", "Aguardando material do aluno", "Pausado a pedido do aluno", "Aguardando pagamento", "Outro"];
+// dia em que o aluno fechou o serviço (aceite da proposta); usado nos relatórios de pedidos
+const fechamentoOS = (o) => o.data_fechamento || (o.orcamento_id && DB.get("orcamentos", o.orcamento_id)?.aceito_em) || (o.created_at || "").slice(0, 10);
 const semAtraso = (o) => entregueOS(o) || o.status === "Pausado";
 const prazoOS = (o) => {
   if (o.status === "Pausado") return `<span class="due due-pausa" title="${esc([o.pausa_motivo, o.pausa_detalhe].filter(Boolean).join(" · "))}">⏸ ${esc(o.pausa_motivo || "Pausado")}${o.pausado_em ? ` · desde ${fmtDate(o.pausado_em)}` : ""}</span>`;
@@ -211,6 +213,7 @@ const F = {
     { name: "telefone", label: "WhatsApp" },
     { name: "servico", label: "Serviço", required: true, list: "dl-servicos" },
     { name: "responsavel", label: "Responsável", type: "select", options: C.EQUIPE },
+    { name: "data_fechamento", label: "Data de fechamento", type: "date" },
     { name: "prazo", label: "Prazo de entrega", type: "date", required: true },
     { name: "status", label: "Etapa", type: "select", options: Object.keys(ST.os) },
     { name: "valor", label: "Valor (R$)", type: "number" },
@@ -1044,7 +1047,7 @@ function rankOS(list, fn) {
 }
 function dadosRelOS() {
   const per = periodo("rel", "ano");
-  const ords = T("ordens").filter((o) => per.dentro((o.created_at || "").slice(0, 10)));
+  const ords = T("ordens").filter((o) => per.dentro(fechamentoOS(o)));
   return { per, ords, servs: rankOS(ords, (o) => o.servico), cats: rankOS(ords, (o) => catServ(o.servico)), insts: rankOS(ords, instDaOS), cursos: rankOS(ords, cursoDaOS), resps: rankOS(ords, (o) => o.responsavel || "Sem responsável") };
 }
 PAGES.osrel = () => {
@@ -1054,14 +1057,14 @@ PAGES.osrel = () => {
   const barras = (rk, cor, lim = 8) => rk.length ? barrasLista(rk.slice(0, lim).map((x) => [x.k, x.n, `${x.n} O.S. · ${money(x.v)}`]), cor) + (rk.length > lim ? `<p class="muted small">+ ${rk.length - lim} outro(s) na planilha.</p>` : "") : '<p class="muted small">Sem pedidos no período.</p>';
   // por mês
   const meses = [];
-  if (ords.length) { const ms = ords.map((o) => (o.created_at || "").slice(0, 7)).filter(Boolean).sort(); for (let m = (per.tudo ? ms[0] : per.de.slice(0, 7)); m <= (per.tudo ? ms[ms.length - 1] : per.ate.slice(0, 7)); m = addMes(m, 1)) meses.push(m); }
-  const porMes = meses.map((m) => { const os = ords.filter((o) => (o.created_at || "").startsWith(m)); return { m, n: os.length, v: sum(os, (o) => o.valor) }; });
+  if (ords.length) { const ms = ords.map((o) => fechamentoOS(o).slice(0, 7)).filter(Boolean).sort(); for (let m = (per.tudo ? ms[0] : per.de.slice(0, 7)); m <= (per.tudo ? ms[ms.length - 1] : per.ate.slice(0, 7)); m = addMes(m, 1)) meses.push(m); }
+  const porMes = meses.map((m) => { const os = ords.filter((o) => fechamentoOS(o).startsWith(m)); return { m, n: os.length, v: sum(os, (o) => o.valor) }; });
   const maxN = Math.max(1, ...porMes.map((x) => x.n));
   return `
-  <div class="page-head"><div><h2>Relatório de pedidos</h2><p>O que mais vendemos, para quais instituições e cursos, e quem produziu. Conta as O.S. geradas no período.</p></div>
+  <div class="page-head"><div><h2>Relatório de pedidos</h2><p>O que mais vendemos, para quais instituições e cursos, e quem produziu. Conta as O.S. pela data de fechamento.</p></div>
     <button class="btn btn-primary" data-act="osrel-xlsx">${ic("down")}Gerar planilha Excel</button></div>
   <div class="card per-bar">
-    ${sel("relPer", "Período (abertura da O.S.)", PERIODOS_ORC(), S.f.relPer || "ano")}
+    ${sel("relPer", "Período (data de fechamento)", PERIODOS_ORC(), S.f.relPer || "ano")}
     ${S.f.relPer === "custom" ? `<label class="fsel"><span>De</span><input type="date" data-chg="filtro" data-k="relDe" value="${per.de}"></label><label class="fsel"><span>Até</span><input type="date" data-chg="filtro" data-k="relAte" value="${per.ate}"></label>` : ""}
     <span class="muted small">${per.tudo ? "Todas as O.S." : `${fmtDateFull(per.de)} a ${fmtDateFull(per.ate)}`}</span>
   </div>
@@ -1093,8 +1096,8 @@ function planilhaRelOS() {
   const { per, ords, servs, cats, insts, cursos, resps } = dadosRelOS();
   const rk = (nome, titulo, lista) => { const f = xFolha(nome); f.congelar = 1; xTabela(f, 1, 0, [{ t: titulo, w: 34 }, { t: "O.S.", type: "int", soma: 1 }, { t: "% dos pedidos", type: "int" }, { t: "Valor", type: "money", soma: 1 }, { t: "Ticket médio", type: "money" }], lista.map((x) => [x.k, x.n, pct(x.n, ords.length), x.v, x.n ? x.v / x.n : 0])); return f; };
   const det = xFolha("Pedidos do período"); det.congelar = 1;
-  xTabela(det, 1, 0, [{ t: "OS" }, { t: "Abertura", type: "date" }, { t: "Cliente", w: 22 }, { t: "Serviço", w: 32 }, { t: "Tipo", w: 20 }, { t: "Instituição", w: 22 }, { t: "Curso", w: 20 }, { t: "Responsável" }, { t: "Etapa", w: 22 }, { t: "Valor", type: "money", soma: 1 }],
-    ords.slice().sort((a, b) => numOS(a) - numOS(b)).map((o) => [o.numero || "", (o.created_at || "").slice(0, 10), o.cliente || "", o.servico || "", catServ(o.servico), instDaOS(o), cursoDaOS(o), o.responsavel || "", o.status || "", Number(o.valor) || 0]));
+  xTabela(det, 1, 0, [{ t: "OS" }, { t: "Fechamento", type: "date" }, { t: "Cliente", w: 22 }, { t: "Serviço", w: 32 }, { t: "Tipo", w: 20 }, { t: "Instituição", w: 22 }, { t: "Curso", w: 20 }, { t: "Responsável" }, { t: "Etapa", w: 22 }, { t: "Valor", type: "money", soma: 1 }],
+    ords.slice().sort((a, b) => numOS(a) - numOS(b)).map((o) => [o.numero || "", fechamentoOS(o), o.cliente || "", o.servico || "", catServ(o.servico), instDaOS(o), cursoDaOS(o), o.responsavel || "", o.status || "", Number(o.valor) || 0]));
   const folhas = [rk("Serviços", "Serviço", servs), rk("Tipos de serviço", "Tipo", cats), rk("Instituições", "Instituição", insts), rk("Cursos", "Curso", cursos), rk("Responsáveis", "Responsável", resps), det];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(xlsxBlob(folhas));
@@ -1757,7 +1760,7 @@ function periodo(k, padrao) {
 function dadosFin(per) {
   const pags = T("pagamentos");
   const ordens = T("ordens");
-  const fechados = ordens.filter((o) => per.dentro(o.created_at)).sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
+  const fechados = ordens.filter((o) => per.dentro(fechamentoOS(o))).sort((a, b) => fechamentoOS(a).localeCompare(fechamentoOS(b)));
   const recebidos = pags.filter((p) => per.dentro(p.pago_em)).sort((a, b) => a.pago_em.localeCompare(b.pago_em));
   const aVencer = pags.filter((p) => !p.pago_em && per.dentro(p.vencimento));
   const atrasados = pags.filter((p) => parcSt(p) === "Atrasado");
@@ -1783,7 +1786,7 @@ PAGES.fingeral = () => {
   const chaves = [];
   if (porDia) for (let d = per.de; d <= per.ate; d = addDays(d, 1)) chaves.push(d);
   else for (let m = per.de.slice(0, 7); m <= per.ate.slice(0, 7); m = addMes(m, 1)) chaves.push(m);
-  const barras = chaves.map((k) => { const os = D.fechados.filter((o) => (o.created_at || "").startsWith(k)); return { k, n: os.length, v: sum(os, (o) => o.valor) }; });
+  const barras = chaves.map((k) => { const os = D.fechados.filter((o) => fechamentoOS(o).startsWith(k)); return { k, n: os.length, v: sum(os, (o) => o.valor) }; });
   const maxV = Math.max(1, ...barras.map((b) => b.v));
   const rotulo = (k) => porDia ? String(Number(k.slice(8))) : mesCurto(k);
   return `
@@ -1822,8 +1825,8 @@ PAGES.fingeral = () => {
       <div class="card-head"><h3>Pedidos fechados ${porDia ? "por dia" : "por mês"}</h3><span class="muted small">${D.fechados.length} pedido(s) · ${money(sum(D.fechados, (o) => o.valor))}</span></div>
       ${D.fechados.length ? `<div class="pchart ${porDia && chaves.length > 20 ? "dense" : ""}">${barras.map((b) => `<div class="pc-col ${b.k === hoje || b.k === hoje.slice(0, 7) ? "atual" : ""}" title="${porDia ? fmtDateFull(b.k) : mesLabel(b.k)}: ${b.n} pedido(s) · ${money(b.v)}">
           <span class="pc-n">${b.n || ""}</span><div class="pc-bar"><i style="height:${(b.v / maxV) * 100}%"></i></div><span class="pc-l">${rotulo(b.k)}</span></div>`).join("")}</div>
-        <div class="table-wrap"><table class="tbl mini"><thead><tr><th>Data</th><th>Pedido</th><th>Serviço</th><th class="r">Valor</th></tr></thead>
-        <tbody>${D.fechados.slice().reverse().slice(0, 8).map((o) => `<tr data-act="edit-os" data-id="${o.id}"><td class="nowrap">${fmtDate((o.created_at || "").slice(0, 10))}</td><td><b>${esc(o.cliente)}</b> <span class="muted small">${esc(o.numero || "")}</span></td><td>${esc(o.servico || "")}</td><td class="r"><b>${money(o.valor)}</b></td></tr>`).join("")}</tbody></table></div>`
+        <div class="table-wrap"><table class="tbl mini"><thead><tr><th>Fechamento</th><th>Pedido</th><th>Serviço</th><th class="r">Valor</th></tr></thead>
+        <tbody>${D.fechados.slice().reverse().slice(0, 8).map((o) => `<tr data-act="edit-os" data-id="${o.id}"><td class="nowrap">${fmtDate(fechamentoOS(o))}</td><td><b>${esc(o.cliente)}</b> <span class="muted small">${esc(o.numero || "")}</span></td><td>${esc(o.servico || "")}</td><td class="r"><b>${money(o.valor)}</b></td></tr>`).join("")}</tbody></table></div>`
         : empty("Nenhum pedido fechado neste período.")}
     </div>
   </div>`;
@@ -2018,7 +2021,7 @@ function montarPlanilhaFinanceiro() {
   const chaves = [];
   if (porDia) for (let d = per.de; d <= per.ate; d = addDays(d, 1)) chaves.push(d);
   else for (let m = per.de.slice(0, 7); m <= per.ate.slice(0, 7); m = addMes(m, 1)) chaves.push(m);
-  const gPed = chaves.map((k) => { const os = D.fechados.filter((o) => (o.created_at || "").startsWith(k)); return [porDia ? k.slice(8, 10) + "/" + k.slice(5, 7) : mesCurto(k), os.length, sum(os, (o) => o.valor)]; });
+  const gPed = chaves.map((k) => { const os = D.fechados.filter((o) => fechamentoOS(o).startsWith(k)); return [porDia ? k.slice(8, 10) + "/" + k.slice(5, 7) : mesCurto(k), os.length, sum(os, (o) => o.valor)]; });
   const fimM = per.ate.slice(0, 7);
   const gFlux = Array.from({ length: 6 }, (_, i) => addMes(fimM, i - 5)).map((m) => { const ent = sum(D.pags.filter((p) => p.pago_em?.startsWith(m)), (p) => p.valor); const sai = sum(D.desp.filter((d) => d.pago_em?.startsWith(m)), (d) => d.valor); return [mesCurto(m), ent, sai, ent - sai]; });
   let gCat = DESP_CATS.map((c) => [c, sum(D.desp.filter((d) => d.categoria === c && per.dentro(d.pago_em || d.vencimento)), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
@@ -2088,8 +2091,8 @@ function montarPlanilhaFinanceiro() {
   else { dash.row(55, 22); dash.set(55, 1, "Nenhuma conta atrasada ou vencendo nos próximos 7 dias.", XS.text); for (let c = 2; c <= 15; c++) dash.set(55, c, "", XS.text); dash.merge(55, 1, 55, 15); }
   // ---- abas de dados (todas com filtro no cabeçalho)
   const aba = (nome, cols, rows, opts = {}) => { const f = xFolha(nome); f.congelar = 1; xTabela(f, 1, 0, cols, rows, opts); return f; };
-  const colsOS = [{ t: "OS" }, { t: "Data", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Serviço", w: 28 }, { t: "Responsável" }, { t: "Etapa", w: 22 }, { t: "Valor total", type: "money", soma: 1 }, { t: "Recebido", type: "money", soma: 1 }, { t: "Falta", type: "money", soma: 1 }, { t: "Fase do pagamento", type: "status", w: 20 }];
-  const linhaOS = (o) => { const pg = pagOS(o); return [o.numero || "", (o.created_at || "").slice(0, 10), o.cliente || "", o.telefone || "", o.servico || "", o.responsavel || "", o.status || "", pg.total, pg.pago, pg.falta, pg.fase]; };
+  const colsOS = [{ t: "OS" }, { t: "Fechamento", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Serviço", w: 28 }, { t: "Responsável" }, { t: "Etapa", w: 22 }, { t: "Valor total", type: "money", soma: 1 }, { t: "Recebido", type: "money", soma: 1 }, { t: "Falta", type: "money", soma: 1 }, { t: "Fase do pagamento", type: "status", w: 20 }];
+  const linhaOS = (o) => { const pg = pagOS(o); return [o.numero || "", fechamentoOS(o), o.cliente || "", o.telefone || "", o.servico || "", o.responsavel || "", o.status || "", pg.total, pg.pago, pg.falta, pg.fase]; };
   const folhas = [
     dash,
     aba("Pedidos fechados", colsOS, D.fechados.map(linhaOS)),
@@ -2984,7 +2987,7 @@ async function aprovar(id) {
   try {
     const os = await DB.save("ordens", {
       numero: nextNum("ordens", "OS", 1000), cliente: o.cliente, telefone: o.telefone, servico: tituloOrc(o), instituicao: contatoDaOS(o)?.instituicao || "", curso: contatoDaOS(o)?.curso || o.curso || "",
-      responsavel: o.responsavel || S.user.nome, prazo: o.prazo_entrega || addDays(todayISO(), 15), status: "Aguardando pagamento de entrada",
+      responsavel: o.responsavel || S.user.nome, data_fechamento: todayISO(), prazo: o.prazo_entrega || addDays(todayISO(), 15), status: "Aguardando pagamento de entrada",
       valor: total, obs: [taxaUrg(o) ? `⚡ URGENTE: ${urgCond(o)?.nome || "taxa de urgência"} (+${o.urgencia.pct}%)` : "", itensOf(o).map(itemLabel).join("\n"), linhas(o.inclusos ?? o.escopo).map((l) => "• " + l).join("\n")].filter(Boolean).join("\n\n"), orcamento_id: o.id,
     });
     for (const p of parcelas) {
@@ -2999,7 +3002,7 @@ async function aprovar(id) {
 }
 function osModal(o = {}) {
   const novo = !o.id;
-  const data = novo ? { numero: nextNum("ordens", "OS", 1000), responsavel: S.user.nome, status: "Aguardando início" } : o;
+  const data = novo ? { numero: nextNum("ordens", "OS", 1000), responsavel: S.user.nome, status: "Aguardando início", data_fechamento: todayISO() } : { ...o, data_fechamento: fechamentoOS(o) };
   if (novo && !T("ordens").length) data.numero = "OS-1001";
   setTimeout(() => {
     const form = $("#modal-root form");
