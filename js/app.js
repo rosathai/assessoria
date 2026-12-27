@@ -1588,14 +1588,28 @@ function registrarPagamento(pid) {
       { name: "obs_pag", label: "Observação (opcional)", full: true, ph: "Ex.: comprovante enviado no WhatsApp" },
     ],
     data: { valor_recebido: p.valor, pago_em: todayISO(), forma: p.forma || "PIX" },
-    extra: `<p class="muted small">${esc(p.descricao || "")} · previsto ${money(p.valor)} para ${fmtDateFull(p.vencimento)}. Se receber um valor menor, o restante fica lançado como pendente.</p>`,
+    extra: `<p class="muted small">${esc(p.descricao || "")} · previsto ${money(p.valor)} para ${fmtDateFull(p.vencimento)}. Se receber a mais ou a menos, a diferença é abatida na próxima parcela, sem criar outra cobrança.</p>`,
     saveLabel: "Registrar",
     onSave: async (d) => {
       const rec = Math.round(Number(d.valor_recebido) * 100) / 100;
       if (!(rec > 0)) throw new Error("Informe o valor recebido");
-      const resto = Math.round((Number(p.valor) - rec) * 100) / 100;
+      let dif = Math.round((Number(p.valor) - rec) * 100) / 100; // > 0 faltou; < 0 pagou a mais
       await DB.save("pagamentos", { ...p, valor: rec, pago_em: d.pago_em, forma: d.forma, obs: d.obs_pag || p.obs || "" });
-      if (resto > 0.009) await DB.save("pagamentos", { ...p, id: undefined, created_at: undefined, valor: resto, pago_em: "", descricao: `${p.descricao || ""} (restante)` });
+      const prox = p.ordem_id ? T("pagamentos").filter((x) => x.ordem_id === p.ordem_id && x.id !== p.id && !x.pago_em).sort((a, b) => (a.vencimento || "").localeCompare(b.vencimento || "")) : [];
+      const nota = (x, txt) => [x.obs, txt].filter(Boolean).join(" · ");
+      if (dif > 0.009) {
+        if (prox.length) { const n = prox[0]; await DB.save("pagamentos", { ...n, valor: Math.round((Number(n.valor) + dif) * 100) / 100, obs: nota(n, `inclui ${money(dif)} que faltou do pagamento de ${fmtDateFull(d.pago_em)}`) }); }
+        else await DB.save("pagamentos", { ...p, id: undefined, created_at: undefined, valor: dif, pago_em: "", descricao: `${p.descricao || ""} (restante)` });
+      } else if (dif < -0.009) {
+        let sobra = -dif;
+        for (const n of prox) {
+          if (sobra <= 0.009) break;
+          const abate = Math.min(sobra, Number(n.valor) || 0); sobra = Math.round((sobra - abate) * 100) / 100;
+          const novo = Math.round((Number(n.valor) - abate) * 100) / 100;
+          if (novo <= 0.009) await DB.remove("pagamentos", n.id);
+          else await DB.save("pagamentos", { ...n, valor: novo, obs: nota(n, `abatido ${money(abate)} pago a mais em ${fmtDateFull(d.pago_em)}`) });
+        }
+      }
       if (p.ordem_id) setTimeout(() => posPagamento(p.ordem_id), 0);
     },
   });
