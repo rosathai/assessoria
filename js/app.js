@@ -1770,7 +1770,13 @@ function dadosFin(per) {
   const despPagas = desp.filter((d) => per.dentro(d.pago_em)).sort((a, b) => a.pago_em.localeCompare(b.pago_em));
   const despAbertas = desp.filter((d) => !d.pago_em).sort((a, b) => (a.vencimento || "").localeCompare(b.vencimento || ""));
   const trafego = desp.filter((d) => ehTrafego(d) && per.dentro(dataTraf(d)));
-  return { pags, ordens, fechados, recebidos, aVencer, atrasados, emAberto, desp, despPagas, despAbertas, trafego };
+  // despesas fixas (contas a pagar) × variáveis (tráfego pago)
+  const fixPagas = despPagas.filter((d) => !ehTrafego(d)), varPagas = despPagas.filter(ehTrafego);
+  const fixAbertas = desp.filter((d) => !ehTrafego(d) && !d.pago_em && per.dentro(d.vencimento));
+  const varAbertas = desp.filter((d) => ehTrafego(d) && !d.pago_em && per.dentro(dataTraf(d)));
+  const fixTot = sum(fixPagas, (d) => d.valor) + sum(fixAbertas, (d) => d.valor);
+  const varTot = sum(varPagas, (d) => d.valor) + sum(varAbertas, (d) => d.valor);
+  return { pags, ordens, fechados, recebidos, aVencer, atrasados, emAberto, desp, despPagas, despAbertas, trafego, fixPagas, varPagas, fixAbertas, varAbertas, fixTot, varTot };
 }
 PAGES.fingeral = () => {
   const per = periodoFin();
@@ -1781,12 +1787,7 @@ PAGES.fingeral = () => {
   const quando = (v) => { const d = diffDays(v); return d < 0 ? `venceu há ${-d} dia(s)` : d === 0 ? "vence hoje" : `vence em ${d} dia(s) · ${fmtDate(v)}`; };
   const cls = (v) => { const d = diffDays(v); return d < 0 ? "late" : d === 0 ? "today" : "soon"; };
   const recebido = sum(D.recebidos, (p) => p.valor), gasto = sum(D.despPagas, (d) => d.valor);
-  // despesas fixas (contas a pagar) × variáveis (tráfego pago)
-  const fixPagas = D.despPagas.filter((d) => !ehTrafego(d)), varPagas = D.despPagas.filter(ehTrafego);
-  const fixAbertas = D.desp.filter((d) => !ehTrafego(d) && !d.pago_em && per.dentro(d.vencimento));
-  const varAbertas = D.desp.filter((d) => ehTrafego(d) && !d.pago_em && per.dentro(dataTraf(d)));
-  const fixTot = sum(fixPagas, (d) => d.valor) + sum(fixAbertas, (d) => d.valor);
-  const varTot = sum(varPagas, (d) => d.valor) + sum(varAbertas, (d) => d.valor);
+  const { fixPagas, varPagas, fixAbertas, varAbertas, fixTot, varTot } = D;
   const agrupa = (lista, chave) => { const m = new Map(); lista.forEach((d) => { const k = chave(d) || "Outros"; m.set(k, (m.get(k) || 0) + (Number(d.valor) || 0)); }); return [...m].filter(([, v]) => v).sort((a, b) => b[1] - a[1]); };
   const blocoFV = (tit, dica, cor, tot, pagas, abertas, pares, link, vazio) => `<div class="fv-bloco fv-${cor}">
       <div class="fv-top"><div><h4>${tit}</h4><span class="muted small">${dica}</span></div><a class="link small" href="${link}">ver</a></div>
@@ -2046,7 +2047,7 @@ function montarPlanilhaFinanceiro() {
   const gPed = chaves.map((k) => { const os = D.fechados.filter((o) => fechamentoOS(o).startsWith(k)); return [porDia ? k.slice(8, 10) + "/" + k.slice(5, 7) : mesCurto(k), os.length, sum(os, (o) => o.valor)]; });
   const fimM = per.ate.slice(0, 7);
   const gFlux = Array.from({ length: 6 }, (_, i) => addMes(fimM, i - 5)).map((m) => { const ent = sum(D.pags.filter((p) => p.pago_em?.startsWith(m)), (p) => p.valor); const sai = sum(D.desp.filter((d) => d.pago_em?.startsWith(m)), (d) => d.valor); return [mesCurto(m), ent, sai, ent - sai]; });
-  let gCat = DESP_CATS.map((c) => [c, sum(D.desp.filter((d) => d.categoria === c && per.dentro(d.pago_em || d.vencimento)), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  let gCat = DESP_CATS.map((c) => [c === "Tráfego pago" ? "Tráfego pago (variável)" : c, sum(D.desp.filter((d) => d.categoria === c && per.dentro(d.pago_em || d.vencimento)), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
   if (!gCat.length) gCat = [["Sem despesas no período", 0]];
   let gForma = FORMAS.map((f) => [f, sum(D.recebidos.filter((p) => (p.forma || "PIX") === f), (p) => p.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
   if (!gForma.length) gForma = [["Sem recebimentos no período", 0]];
@@ -2077,15 +2078,16 @@ function montarPlanilhaFinanceiro() {
   card(4, 13, "Em atraso", sum(D.atrasados, (p) => p.valor), "money", `${D.atrasados.length} parcela(s) vencida(s)`);
   dash.row(7, 12);
   card(8, 1, "Ticket médio", D.fechados.length ? valorFechado / D.fechados.length : 0, "money", "valor médio por pedido");
-  card(8, 5, "Despesas pagas", gasto, "money", `${D.despPagas.length} pagamento(s)`);
-  card(8, 9, "Tráfego pago", trafInv, "money", trafMsg ? `${trafMsg} mensagens · ${money(trafInv / trafMsg)} por mensagem` : `${D.trafego.length} campanha(s)`);
-  card(8, 13, "Resultado", recebido - gasto, "money", "recebido − despesas pagas");
+  const pctFV = (v) => D.fixTot + D.varTot ? ` · ${Math.round((v / (D.fixTot + D.varTot)) * 100)}%` : "";
+  card(8, 5, `Despesas fixas${pctFV(D.fixTot)}`, D.fixTot, "money", `pago ${money(sum(D.fixPagas, (d) => d.valor))} · a pagar ${money(sum(D.fixAbertas, (d) => d.valor))}`);
+  card(8, 9, `Despesas variáveis${pctFV(D.varTot)}`, D.varTot, "money", `tráfego · pago ${money(sum(D.varPagas, (d) => d.valor))} · a pagar ${money(sum(D.varAbertas, (d) => d.valor))}`);
+  card(8, 13, "Resultado", recebido - gasto, "money", `recebido − despesas pagas (${money(gasto)})`);
   dash.row(11, 14);
   dash.row(12, 26); dash.set(12, 1, "Gráficos", XS.section); for (let c = 2; c <= 15; c++) dash.set(12, c, "", XS.section);
   const G = (titulo, tipo, de, ate, catCol, r1, cats, series, extra = {}) => dash.graficos.push({ titulo, tipo, de, ate, folha: BASE, catCol, r1, cats, series, money: true, ...extra });
   G(`Pedidos fechados ${porDia ? "por dia" : "por mês"} (R$)`, "coluna", [14, 1], [31, 7], "A", 4, gPed.map((x) => x[0]), [{ nome: "Valor fechado", col: "C", vals: gPed.map((x) => x[2]), cor: XC.roxo }]);
   G("Entradas x saídas · últimos 6 meses", "coluna", [14, 9], [31, 15], "E", 4, gFlux.map((x) => x[0]), [{ nome: "Entradas", col: "F", vals: gFlux.map((x) => x[1]), cor: XC.verde }, { nome: "Saídas", col: "G", vals: gFlux.map((x) => x[2]), cor: "E06A6A" }]);
-  G("Despesas por categoria", "rosca", [33, 1], [50, 7], "J", 4, gCat.map((x) => x[0]), [{ nome: "Valor", col: "K", vals: gCat.map((x) => x[1]) }], { pct: true });
+  G("Despesas por categoria · fixas e variáveis", "rosca", [33, 1], [50, 7], "J", 4, gCat.map((x) => x[0]), [{ nome: "Valor", col: "K", vals: gCat.map((x) => x[1]) }], { pct: true });
   G("Recebimentos por forma de pagamento", "barra", [33, 9], [50, 15], "M", 4, gForma.map((x) => x[0]), [{ nome: "Valor", col: "N", vals: gForma.map((x) => x[1]), cor: XC.roxo2 }]);
   for (let r = 13; r <= 51; r++) dash.row(r, 18);
   // contas a vencer
@@ -2120,8 +2122,11 @@ function montarPlanilhaFinanceiro() {
     aba("Pedidos fechados", colsOS, D.fechados.map(linhaOS)),
     aba("Recebimentos", [{ t: "Data do pagamento", type: "date" }, { t: "Cliente", w: 22 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Forma", w: 18 }, { t: "Valor", type: "money", soma: 1 }], D.recebidos.map((p) => [p.pago_em, p.cliente || "", p.descricao || "", osDe(p), p.forma || "", Number(p.valor) || 0])),
     aba("Contas a receber", [{ t: "Vencimento", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }, { t: "Dias para vencer", type: "int" }], D.emAberto.map((p) => [p.vencimento, p.cliente || "", p.telefone || "", p.descricao || "", osDe(p), Number(p.valor) || 0, parcSt(p) === "Pendente" ? "A receber" : parcSt(p), p.vencimento ? diffDays(p.vencimento) : ""]), { vazio: "Nenhuma parcela em aberto." }),
-    aba("Contas a pagar", [{ t: "Vencimento", type: "date" }, { t: "Pago em", type: "date" }, { t: "Descrição", w: 30 }, { t: "Categoria", w: 22 }, { t: "Fornecedor", w: 18 }, { t: "Repetir" }, { t: "Forma", w: 18 }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }],
-      D.desp.filter((d) => per.dentro(d.pago_em) || per.dentro(d.vencimento) || !d.pago_em).sort((a, b) => (a.vencimento || "").localeCompare(b.vencimento || "")).map((d) => [d.vencimento, d.pago_em || "", d.descricao || "", d.categoria || "", d.fornecedor || "", d.recorrencia || "", d.forma || "", Number(d.valor) || 0, despSt(d)])),
+    aba("Contas a pagar", [{ t: "Vencimento", type: "date" }, { t: "Pago em", type: "date" }, { t: "Descrição", w: 30 }, { t: "Categoria", w: 22 }, { t: "Fornecedor", w: 18 }, { t: "Tipo de despesa", w: 16 }, { t: "Repetir" }, { t: "Forma", w: 18 }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }],
+      D.desp.filter((d) => per.dentro(d.pago_em) || per.dentro(d.vencimento) || !d.pago_em).sort((a, b) => (a.vencimento || "").localeCompare(b.vencimento || "")).map((d) => [d.vencimento, d.pago_em || "", d.descricao || "", d.categoria || "", d.fornecedor || "", ehTrafego(d) ? "Variável" : "Fixa", d.recorrencia || "", d.forma || "", Number(d.valor) || 0, despSt(d)])),
+    aba("Fixas x variáveis", [{ t: "Tipo de despesa", w: 22 }, { t: "Grupo", w: 30 }, { t: "Pago", type: "money", soma: 1 }, { t: "A pagar", type: "money", soma: 1 }, { t: "Total", type: "money", soma: 1 }, { t: "% das despesas", w: 16 }],
+      (() => { const tt = D.fixTot + D.varTot; const rows = []; const add = (tipo, lista, chave) => { const m = new Map(); lista.forEach((d) => { const k = chave(d) || "Outros"; const x = m.get(k) || [0, 0]; x[d.pago_em ? 0 : 1] += Number(d.valor) || 0; m.set(k, x); }); [...m].sort((a, b) => (b[1][0] + b[1][1]) - (a[1][0] + a[1][1])).forEach(([k, [pg, ab]]) => rows.push([tipo, k, pg, ab, pg + ab, tt ? `${Math.round(((pg + ab) / tt) * 100)}%` : ""])); };
+        add("Fixa (contas a pagar)", [...D.fixPagas, ...D.fixAbertas], (d) => d.categoria); add("Variável (tráfego pago)", [...D.varPagas, ...D.varAbertas], (d) => d.plataforma); return rows; })(), { vazio: "Nenhuma despesa no período." }),
     aba("Tráfego pago", [{ t: "Início", type: "date" }, { t: "Fim", type: "date" }, { t: "Campanha / post", w: 30 }, { t: "Plataforma", w: 26 }, { t: "Perfil", w: 18 }, { t: "Investido", type: "money", soma: 1 }, { t: "Alcance", type: "int", soma: 1 }, { t: "Mensagens", type: "int", soma: 1 }, { t: "Clientes", type: "int", soma: 1 }, { t: "Vendido", type: "money", soma: 1 }, { t: "Custo por mensagem", type: "money" }, { t: "Link do post", w: 30 }],
       D.trafego.map((d) => [d.inicio || "", d.fim || "", d.descricao || "", d.plataforma || "", d.perfil || "", Number(d.valor) || 0, d.alcance, d.mensagens, d.clientes, Number(d.vendas) || 0, Number(d.mensagens) ? Math.round((d.valor / d.mensagens) * 100) / 100 : "", d.link_post || ""])),
     aba("Todos os pedidos", colsOS, D.ordens.slice().sort((a, b) => numOS(a) - numOS(b)).map(linhaOS)),
