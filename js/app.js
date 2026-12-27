@@ -1750,11 +1750,12 @@ function periodo(k, padrao) {
   if (p === "tudo") return { de: "", ate: "", tudo: true, label: "todo o período", dentro: () => true };
   if (p === "mes") { de = ym + "-01"; ate = fimMes(ym); }
   else if (p === "mes_ant") { const m = addMes(ym, -1); de = m + "-01"; ate = fimMes(m); }
+  else if (p === "mes_prox") { const m = addMes(ym, 1); de = m + "-01"; ate = fimMes(m); }
   else if (p === "3m") { de = addMes(ym, -2) + "-01"; ate = fimMes(ym); }
   else if (p === "sem") { const s1 = Number(hoje.slice(5, 7)) <= 6; de = `${y}-${s1 ? "01" : "07"}-01`; ate = `${y}-${s1 ? "06-30" : "12-31"}`; }
   else if (p === "ano") { de = `${y}-01-01`; ate = `${y}-12-31`; }
   else { de = S.f[k + "De"] || ym + "-01"; ate = S.f[k + "Ate"] || fimMes(ym); if (ate < de) [de, ate] = [ate, de]; }
-  const label = p === "custom" ? `${fmtDateFull(de)} a ${fmtDateFull(ate)}` : PERIODOS.find(([x]) => x === p)[1].toLowerCase();
+  const label = p === "custom" ? `${fmtDateFull(de)} a ${fmtDateFull(ate)}` : ([...PERIODOS, ...PERIODOS_DESP].find(([x]) => x === p) || [, "período"])[1].toLowerCase();
   return { de, ate, label, dentro: (iso) => !!iso && iso.slice(0, 10) >= de && iso.slice(0, 10) <= ate };
 }
 function dadosFin(per) {
@@ -2360,35 +2361,41 @@ const barrasLista = (pares, cor = "g") => {
   const max = Math.max(1, ...pares.map(([, v]) => v));
   return `<div class="motivos">${pares.map(([l, v, txt]) => `<div><span>${esc(l)}</span><div class="fb"><i class="${cor}" style="width:${(v / max) * 100}%"></i></div><b class="nowrap">${txt ?? money(v)}</b></div>`).join("")}</div>`;
 };
+const PERIODOS_DESP = [["tudo", "Todo o período"], ["mes_ant", "Mês passado"], ["mes", "Este mês"], ["mes_prox", "Próximo mês"], ["3m", "Últimos 3 meses"], ["ano", "Este ano"], ["custom", "Personalizado"]];
 PAGES.pagar = () => {
-  const base = T("despesas");
+  const todas = T("despesas");
+  const per = periodo("desp", "tudo");
+  const base = todas.filter((d) => per.dentro(d.vencimento));
   const mes = todayISO().slice(0, 7);
   const abertos = base.filter((d) => !d.pago_em);
   const atrasados = base.filter((d) => despSt(d) === "Atrasado");
-  const aPagarMes = abertos.filter((d) => d.vencimento?.startsWith(mes));
-  const pagoMes = base.filter((d) => d.pago_em?.startsWith(mes));
-  const prox7 = abertos.filter((d) => d.vencimento && diffDays(d.vencimento) >= 0 && diffDays(d.vencimento) <= 7);
+  const aPagarMes = todas.filter((d) => !d.pago_em && d.vencimento?.startsWith(mes));
+  const pagoMes = todas.filter((d) => d.pago_em?.startsWith(mes));
+  const atrasadosTodos = todas.filter((d) => despSt(d) === "Atrasado");
+  const prox7 = todas.filter((d) => !d.pago_em).filter((d) => d.vencimento && diffDays(d.vencimento) >= 0 && diffDays(d.vencimento) <= 7);
   const tab = S.tabs.pagar || "abertos";
   const cat = S.f.despCat || "";
   const grupos = { abertos, Atrasado: atrasados, Pago: base.filter((d) => d.pago_em), todos: base };
   const list = (grupos[tab] || base).filter((d) => !cat || d.categoria === cat).filter((d) => match(d, "pagar", ["descricao", "fornecedor", "categoria", "perfil"]))
     .sort((a, b) => tab === "Pago" ? (b.pago_em || "").localeCompare(a.pago_em || "") : (a.vencimento || "").localeCompare(b.vencimento || ""));
-  const porCat = DESP_CATS.map((c) => [c, sum(base.filter((d) => d.categoria === c && (d.pago_em || d.vencimento || "").startsWith(mes)), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
-  const fixos = [...new Map(base.filter((d) => ["Mensal", "Quinzenal"].includes(d.recorrencia)).map((d) => [d.serie_id || d.id, d])).values()];
+  const catBase = per.tudo ? todas.filter((d) => (d.pago_em || d.vencimento || "").startsWith(mes)) : base;
+  const porCat = DESP_CATS.map((c) => [c, sum(catBase.filter((d) => d.categoria === c), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  const fixos = [...new Map(todas.filter((d) => ["Mensal", "Quinzenal"].includes(d.recorrencia)).map((d) => [d.serie_id || d.id, d])).values()];
   return `
   <div class="page-head"><div><h2>Contas a pagar</h2><p>Serviços, ferramentas, impostos e demais despesas da assessoria. Contas que se repetem (quinzenais, mensais, anuais ou a cada 2 anos) se renovam sozinhas.</p></div>
     <div class="head-actions"><button class="btn btn-ghost" data-act="novo-traf">${ic("up")}Investir em tráfego</button><button class="btn btn-primary" data-act="novo-desp">${ic("plus")}Nova conta</button></div></div>
   <section class="kpis">
     ${kpi("clock", "A pagar no mês", money(sum(aPagarMes, (d) => d.valor)), "violet", `${aPagarMes.length} conta(s)`)}
-    ${kpi("alert", "Em atraso", money(sum(atrasados, (d) => d.valor)), "red", `${atrasados.length} conta(s)`)}
+    ${kpi("alert", "Em atraso", money(sum(atrasadosTodos, (d) => d.valor)), "red", `${atrasadosTodos.length} conta(s)`)}
     ${kpi("check", "Pago no mês", money(sum(pagoMes, (d) => d.valor)), "green", `${pagoMes.length} pagamento(s)`)}
     ${kpi("repeat", "Gastos fixos por mês", money(sum(fixos, (d) => (Number(d.valor) || 0) * (d.recorrencia === "Quinzenal" ? 2 : 1))), "teal", `${fixos.length} conta(s) fixa(s) · quinzenais contam 2x`)}
   </section>
-  ${prox7.length || atrasados.length ? `<div class="card alerta-pagar">${ic("alert")}<div><b>${atrasados.length ? `${atrasados.length} conta(s) em atraso` : ""}${atrasados.length && prox7.length ? " · " : ""}${prox7.length ? `${prox7.length} vencendo nos próximos 7 dias` : ""}</b><span>${[...atrasados, ...prox7].slice(0, 4).map((d) => `${esc(d.descricao)} (${fmtDate(d.vencimento)})`).join(" · ")}</span></div></div>` : ""}
+  ${prox7.length || atrasadosTodos.length ? `<div class="card alerta-pagar">${ic("alert")}<div><b>${atrasadosTodos.length ? `${atrasadosTodos.length} conta(s) em atraso` : ""}${atrasadosTodos.length && prox7.length ? " · " : ""}${prox7.length ? `${prox7.length} vencendo nos próximos 7 dias` : ""}</b><span>${[...atrasadosTodos, ...prox7].slice(0, 4).map((d) => `${esc(d.descricao)} (${fmtDate(d.vencimento)})`).join(" · ")}</span></div></div>` : ""}
   <div class="orc-grid">
     <div class="card">
       ${tabs("pagar", [["abertos", "A pagar", abertos.length], ["Atrasado", "Atrasadas", atrasados.length], ["Pago", "Pagas", grupos.Pago.length], ["todos", "Todas", base.length]], tab)}
-      <div class="toolbar">${searchBox("pagar", "Buscar descrição ou fornecedor…")}${sel("despCat", "Categoria", [["", "Todas"], ...DESP_CATS.map((c) => [c, c])], cat)}</div>
+      <div class="toolbar">${searchBox("pagar", "Buscar descrição ou fornecedor…")}${sel("despPer", "Vencimento", PERIODOS_DESP, S.f.despPer || "tudo")}${S.f.despPer === "custom" ? `<label class="fsel"><span>De</span><input type="date" data-chg="filtro" data-k="despDe" value="${per.de}"></label><label class="fsel"><span>Até</span><input type="date" data-chg="filtro" data-k="despAte" value="${per.ate}"></label>` : ""}${sel("despCat", "Categoria", [["", "Todas"], ...DESP_CATS.map((c) => [c, c])], cat)}</div>
+      ${per.tudo ? "" : `<p class="muted small per-resumo">Vencimento: <b>${per.tudo ? "" : `${fmtDateFull(per.de)} a ${fmtDateFull(per.ate)}`}</b> · ${list.length} conta(s) · total ${money(sum(list, (d) => d.valor))}${list.some((d) => !d.pago_em) ? ` · falta pagar <b>${money(sum(list.filter((d) => !d.pago_em), (d) => d.valor))}</b>` : ""}</p>`}
       ${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th class="r">Valor</th><th>Status</th><th class="r">Ações</th></tr></thead>
       <tbody>${list.map((d) => `<tr data-act="edit-desp" data-id="${d.id}">
         <td class="nowrap">${d.pago_em ? fmtDate(d.vencimento) : prazoBadge(d.vencimento)}</td>
@@ -2399,9 +2406,9 @@ PAGES.pagar = () => {
         <td class="r nowrap">${d.pago_em ? "" : `<button class="btn btn-ghost sm ok" data-act="pagar-desp" data-id="${d.id}">${ic("check")}Pagar</button>`}</td>
       </tr>`).join("")}</tbody></table></div>` : empty("Nenhuma conta aqui.")}
     </div>
-    <div class="card"><div class="card-head"><h3>Por categoria · ${mesCurto(mes)}</h3></div>
-      ${porCat.length ? barrasLista(porCat, "r") : '<p class="muted small">Sem despesas neste mês.</p>'}
-      <p class="muted small">Inclui as contas pagas e as que vencem no mês.</p>
+    <div class="card"><div class="card-head"><h3>Por categoria · ${per.tudo ? mesCurto(mes) : esc(per.label)}</h3></div>
+      ${porCat.length ? barrasLista(porCat, "r") : `<p class="muted small">Sem despesas ${per.tudo ? "neste mês" : "neste período"}.</p>`}
+      <p class="muted small">${per.tudo ? "Inclui as contas pagas e as que vencem no mês." : "Contas com vencimento no período escolhido, pagas ou não."}</p>
     </div>
   </div>`;
 };
