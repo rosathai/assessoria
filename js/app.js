@@ -2267,7 +2267,7 @@ PAGES.recebimentos = () => {
 
 /* ----- Financeiro: contas a pagar ----- */
 const DESP_CATS = ["Serviços e ferramentas", "Tráfego pago", "Equipe / pró-labore", "Impostos e taxas", "Material e estrutura", "Outros"];
-const RECORR = ["Não repete", "Quinzenal", "Mensal", "Anual"];
+const RECORR = ["Não repete", "Quinzenal", "Mensal", "Anual", "A cada 2 anos"];
 const PLATAFORMAS = ["Instagram – turbinar post", "Instagram/Facebook – Meta Ads", "Google Ads", "TikTok", "Outro"];
 const despSt = (d) => d.pago_em ? "Pago" : d.vencimento && d.vencimento < todayISO() ? "Atrasado" : "A pagar";
 const despPill = (d) => { const st = despSt(d); return `<span class="pill pill-${st === "Pago" ? "green" : st === "Atrasado" ? "red" : "amber"}">${st}</span>`; };
@@ -2291,7 +2291,7 @@ function despModal(d = {}) {
       { name: "obs", label: "Observação", type: "textarea", full: true, rows: 2 },
     ],
     data: novo ? { categoria: "Serviços e ferramentas", recorrencia: "Mensal", forma: "PIX", vencimento: todayISO(), ...d } : d,
-    extra: '<p class="muted small">Contas mensais ou anuais geram sozinhas a próxima conta assim que esta for paga.</p>',
+    extra: '<p class="muted small">Contas que se repetem (quinzenais, mensais, anuais ou a cada 2 anos) geram sozinhas a próxima conta assim que esta for paga.</p>',
     onSave: async (x) => { const salvo = await DB.save("despesas", x); if (x.pago_em) await proximaRecorrencia(salvo); },
     onDelete: novo ? null : () => DB.remove("despesas", d.id),
   });
@@ -2324,12 +2324,12 @@ function trafModal(d = {}) {
   });
 }
 async function proximaRecorrencia(d) {
-  if (!d || !["Quinzenal", "Mensal", "Anual"].includes(d.recorrencia) || !d.vencimento) return;
+  if (!d || !["Quinzenal", "Mensal", "Anual", "A cada 2 anos"].includes(d.recorrencia) || !d.vencimento) return;
   const [y, m, dd] = d.vencimento.split("-").map(Number);
   let venc;
   if (d.recorrencia === "Quinzenal") venc = addDays(d.vencimento, 15);
   else {
-    const alvo = d.recorrencia === "Mensal" ? new Date(y, m, 1) : new Date(y + 1, m - 1, 1);
+    const alvo = d.recorrencia === "Mensal" ? new Date(y, m, 1) : new Date(y + (d.recorrencia === "A cada 2 anos" ? 2 : 1), m - 1, 1);
     const ult = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
     venc = `${alvo.getFullYear()}-${String(alvo.getMonth() + 1).padStart(2, "0")}-${String(Math.min(dd, ult)).padStart(2, "0")}`;
   }
@@ -2376,7 +2376,7 @@ PAGES.pagar = () => {
   const porCat = DESP_CATS.map((c) => [c, sum(base.filter((d) => d.categoria === c && (d.pago_em || d.vencimento || "").startsWith(mes)), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
   const fixos = [...new Map(base.filter((d) => ["Mensal", "Quinzenal"].includes(d.recorrencia)).map((d) => [d.serie_id || d.id, d])).values()];
   return `
-  <div class="page-head"><div><h2>Contas a pagar</h2><p>Serviços, ferramentas, impostos e demais despesas da assessoria. Contas quinzenais, mensais e anuais se renovam sozinhas.</p></div>
+  <div class="page-head"><div><h2>Contas a pagar</h2><p>Serviços, ferramentas, impostos e demais despesas da assessoria. Contas que se repetem (quinzenais, mensais, anuais ou a cada 2 anos) se renovam sozinhas.</p></div>
     <div class="head-actions"><button class="btn btn-ghost" data-act="novo-traf">${ic("up")}Investir em tráfego</button><button class="btn btn-primary" data-act="novo-desp">${ic("plus")}Nova conta</button></div></div>
   <section class="kpis">
     ${kpi("clock", "A pagar no mês", money(sum(aPagarMes, (d) => d.valor)), "violet", `${aPagarMes.length} conta(s)`)}
