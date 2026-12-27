@@ -910,3 +910,17 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .login-card .login-head .login-sub { font-size: 15px; font-weight: 700; color: #3b2a8c; letter-spacing: .03em; }
 
 .due-pausa { background: #fdecec; color: #b42318; }
+
+/* visão geral: despesas fixas × variáveis */
+.fv-card { margin-bottom: 20px; }
+.fv-share { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: #eee; margin: 4px 0 16px; }
+.fv-share i.fixa { background: #8b5cf6; } .fv-share i.var { background: #e0a43a; }
+.fv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 800px) { .fv-grid { grid-template-columns: 1fr; } }
+.fv-bloco { border: 1px solid var(--line, #eceaf3); border-radius: 12px; padding: 14px 16px; border-top: 3px solid #8b5cf6; }
+.fv-bloco.fv-var { border-top-color: #e0a43a; }
+.fv-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.fv-top h4 { margin: 0; font-size: 14px; }
+.fv-tot { font-size: 22px; font-weight: 700; margin: 8px 0 4px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.fv-sub { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted, #6b6f80); margin-bottom: 10px; }
+.fv-sub span { display: inline-flex; align-items: center; gap: 4px; }

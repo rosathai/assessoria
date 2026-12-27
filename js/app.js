@@ -1781,6 +1781,19 @@ PAGES.fingeral = () => {
   const quando = (v) => { const d = diffDays(v); return d < 0 ? `venceu há ${-d} dia(s)` : d === 0 ? "vence hoje" : `vence em ${d} dia(s) · ${fmtDate(v)}`; };
   const cls = (v) => { const d = diffDays(v); return d < 0 ? "late" : d === 0 ? "today" : "soon"; };
   const recebido = sum(D.recebidos, (p) => p.valor), gasto = sum(D.despPagas, (d) => d.valor);
+  // despesas fixas (contas a pagar) × variáveis (tráfego pago)
+  const fixPagas = D.despPagas.filter((d) => !ehTrafego(d)), varPagas = D.despPagas.filter(ehTrafego);
+  const fixAbertas = D.desp.filter((d) => !ehTrafego(d) && !d.pago_em && per.dentro(d.vencimento));
+  const varAbertas = D.desp.filter((d) => ehTrafego(d) && !d.pago_em && per.dentro(dataTraf(d)));
+  const fixTot = sum(fixPagas, (d) => d.valor) + sum(fixAbertas, (d) => d.valor);
+  const varTot = sum(varPagas, (d) => d.valor) + sum(varAbertas, (d) => d.valor);
+  const agrupa = (lista, chave) => { const m = new Map(); lista.forEach((d) => { const k = chave(d) || "Outros"; m.set(k, (m.get(k) || 0) + (Number(d.valor) || 0)); }); return [...m].filter(([, v]) => v).sort((a, b) => b[1] - a[1]); };
+  const blocoFV = (tit, dica, cor, tot, pagas, abertas, pares, link, vazio) => `<div class="fv-bloco fv-${cor}">
+      <div class="fv-top"><div><h4>${tit}</h4><span class="muted small">${dica}</span></div><a class="link small" href="${link}">ver</a></div>
+      <div class="fv-tot">${money(tot)}<span class="muted small">${fixTot + varTot ? Math.round((tot / (fixTot + varTot)) * 100) : 0}% das despesas</span></div>
+      <div class="fv-sub"><span>${ic("check", "sm")}Pago <b>${money(sum(pagas, (d) => d.valor))}</b></span><span>${ic("clock", "sm")}A pagar <b>${money(sum(abertas, (d) => d.valor))}</b></span></div>
+      ${pares.length ? barrasLista(pares, cor === "fixa" ? "v" : "c") : `<p class="muted small">${vazio}</p>`}
+    </div>`;
   // gráfico: por dia (períodos curtos) ou por mês
   const dias = diffDays(per.ate) - diffDays(per.de) + 1;
   const porDia = dias <= 45;
@@ -1801,9 +1814,17 @@ PAGES.fingeral = () => {
   <section class="kpis">
     ${kpi("thumb", "Pedidos fechados", D.fechados.length, "violet", money(sum(D.fechados, (o) => o.valor)))}
     ${kpi("check", "Recebido no período", money(recebido), "green", `+ ${money(sum(D.aVencer, (p) => p.valor))} ainda a receber`)}
-    ${kpi("down", "Despesas pagas", money(gasto), "red", `${money(sum(D.trafego, (d) => d.valor))} em tráfego pago`)}
+    ${kpi("down", "Despesas pagas", money(gasto), "red", `fixas ${money(sum(fixPagas, (d) => d.valor))} · variáveis ${money(sum(varPagas, (d) => d.valor))}`)}
     ${kpi("money", "Resultado do período", money(recebido - gasto), recebido - gasto < 0 ? "red" : "teal", "recebido − despesas pagas")}
   </section>
+  <div class="card fv-card">
+    <div class="card-head"><h3>Despesas fixas e variáveis</h3><span class="muted small">${fmtDateFull(per.de)} a ${fmtDateFull(per.ate)} · total ${money(fixTot + varTot)}</span></div>
+    ${fixTot + varTot ? `<div class="fv-share" title="Fixas ${money(fixTot)} · Variáveis ${money(varTot)}"><i class="fixa" style="width:${(fixTot / (fixTot + varTot)) * 100}%"></i><i class="var" style="width:${(varTot / (fixTot + varTot)) * 100}%"></i></div>` : ""}
+    <div class="fv-grid">
+      ${blocoFV("Despesas fixas", "contas a pagar", "fixa", fixTot, fixPagas, fixAbertas, agrupa([...fixPagas, ...fixAbertas], (d) => d.categoria), "#/pagar", "Nenhuma conta neste período.")}
+      ${blocoFV("Despesas variáveis", "tráfego pago", "var", varTot, varPagas, varAbertas, agrupa([...varPagas, ...varAbertas], (d) => d.plataforma), "#/trafego", "Nenhum investimento em tráfego neste período.")}
+    </div>
+  </div>
   <div class="fin-grid">
     <div class="card">
       <div class="card-head"><h3>Contas a vencer</h3><span class="muted small">atrasadas e próximos 7 dias</span></div>
