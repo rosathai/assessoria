@@ -924,3 +924,19 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .fv-tot { font-size: 22px; font-weight: 700; margin: 8px 0 4px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .fv-sub { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted, #6b6f80); margin-bottom: 10px; }
 .fv-sub span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* histórico de cobranças */
+.cob-res { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #6b6f80; margin-top: 2px; }
+.cob-res .ic { width: 12px; height: 12px; }
+.cob-box { margin-top: 14px; border: 1px solid var(--line, #eceaf3); border-radius: 12px; padding: 12px 14px; }
+.cob-tit { margin: 14px 0 6px; font-size: 13px; }
+.cob-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.cob-item { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: start; padding: 8px 10px; background: #f7f6fc; border-radius: 9px; font-size: 13px; }
+.cob-dt { font-weight: 600; color: #4c2fb0; }
+.cob-main { display: flex; flex-direction: column; gap: 3px; white-space: pre-wrap; }
+.cob-pr { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: #8a5a00; }
+.cob-pr.late { color: #c62828; }
+.cell-main .cm-txt { display: block; color: inherit; font-size: inherit; }
+.cell-main .cob-res, .fi-main .cob-res { display: block; line-height: 1.4; min-width: 190px; }
+.cob-res .ic { vertical-align: -2px; margin-right: 3px; }
+.cob-res b, .cell-main .cob-res b { display: inline; font-weight: 600; }

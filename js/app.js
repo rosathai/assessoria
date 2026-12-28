@@ -424,7 +424,7 @@ PAGES.inicio = () => {
   const mes = todayISO().slice(0, 7);
   const aReceber = pags.filter((p) => !p.pago_em && p.vencimento && p.vencimento.slice(0, 7) <= mes);
   const recebido = sum(pags.filter((p) => p.pago_em?.startsWith(mes)), (p) => p.valor);
-  const vencidas = pags.filter((p) => parcSt(p) === "Atrasado" || (!p.pago_em && diffDays(p.vencimento) === 0));
+  const vencidas = pags.filter((p) => (parcSt(p) === "Atrasado" || (!p.pago_em && diffDays(p.vencimento) === 0)) && !prometidoOk(p));
   const entregasHoje = emProd.filter((o) => o.prazo === todayISO()).length;
 
   // Foco de hoje
@@ -523,8 +523,8 @@ function focoFU(o) {
 function focoPag(p) {
   return `<div class="foco-item" data-act="edit-pag" data-id="${p.id}">
     <div class="fi-ic tone-green">${ic("money")}</div>
-    <div class="fi-main"><b>Cobrança · ${esc(p.cliente)}</b><span>${money(p.valor)} · ${esc(p.descricao || "")}</span></div>
-    <div class="fi-meta">${prazoBadge(p.vencimento)}${waBtn(p.telefone, cobrancaTxt(p))}<button class="icon-btn" data-act="pagar" data-id="${p.id}" title="Marcar como pago">${ic("check")}</button></div>
+    <div class="fi-main"><b>Cobrança · ${esc(p.cliente)}</b><span>${money(p.valor)} · ${esc(p.descricao || "")}</span>${resumoCob(cobDe(p))}</div>
+    <div class="fi-meta">${prazoBadge(p.vencimento)}${waBtn(p.telefone, cobrancaTxt(p))}<button class="icon-btn" data-act="cob-add" data-pid="${p.id}" title="Registrar cobrança">${ic("edit")}</button><button class="icon-btn" data-act="pagar" data-id="${p.id}" title="Marcar como pago">${ic("check")}</button></div>
   </div>`;
 }
 const cobrancaTxt = (p) => `Olá, ${String(p.cliente || "").split(" ")[0]}! Tudo bem? Passando para lembrar do pagamento de ${money(p.valor)} (${p.descricao || "serviço"}), com vencimento em ${fmtDateFull(p.vencimento)}. Qualquer dúvida, estou à disposição!`;
@@ -1668,6 +1668,61 @@ function receberOS(oid) {
   }
   toast("Esta ordem já está quitada");
 }
+/* ----- histórico de cobranças (anotação manual; fica na O.S. ou, sem O.S., na própria parcela) ----- */
+const cobAlvo = (p) => (p?.ordem_id && DB.get("ordens", p.ordem_id)) ? ["ordens", DB.get("ordens", p.ordem_id)] : ["pagamentos", p];
+const cobLista = (rec) => (rec?.cobrancas || []).slice().sort((a, b) => (a.em || "").localeCompare(b.em || "") || (a.criado || "").localeCompare(b.criado || ""));
+const cobDe = (p) => cobLista(cobAlvo(p)[1]);
+const promessaDe = (lista) => { const c = lista.filter((x) => x.promessa).pop(); return c ? c.promessa : ""; };
+// promessa ainda no prazo: a cobrança sai da lista de prioridade até a data prometida
+const prometidoOk = (p) => { const pr = promessaDe(cobDe(p)); return !!pr && diffDays(pr) >= 0; };
+function resumoCob(lista) {
+  if (!lista.length) return "";
+  const ult = lista[lista.length - 1], pr = promessaDe(lista);
+  const prTxt = pr ? (diffDays(pr) < 0 ? `<b class="late-txt">promessa vencida ${fmtDate(pr)}</b>` : `<b>prometeu para ${fmtDate(pr)}</b>`) : "";
+  return `<span class="cob-res">${ic("edit", "sm")}cobrada ${lista.length}x · última ${fmtDate(ult.em)}${prTxt ? ` · ${prTxt}` : ""}</span>`;
+}
+const cobItens = (lista, tabela, id) => lista.slice().reverse().map((c) => `<div class="cob-item">
+    <div class="cob-dt">${fmtDateFull(c.em)}</div>
+    <div class="cob-main">${c.nota ? esc(c.nota) : '<span class="muted">Cobrança feita</span>'}${c.promessa ? `<span class="cob-pr ${diffDays(c.promessa) < 0 ? "late" : ""}">${ic("clock", "sm")}Prometeu pagar em ${fmtDateFull(c.promessa)}</span>` : ""}<span class="muted small">${esc(c.por || "")}${c.valor ? ` · ${money(c.valor)}` : ""}</span></div>
+    <button type="button" class="icon-btn sm" data-act="cob-del" data-t="${tabela}" data-id="${id}" data-c="${esc(c.id)}" title="Apagar este registro">${ic("trash", "sm")}</button>
+  </div>`).join("");
+function cobBox(o) {
+  const lista = cobLista(o);
+  return `<div class="cob-box"><div class="pay-head"><h4>Histórico de cobranças</h4><button type="button" class="btn btn-ghost sm" data-act="cob-add" data-oid="${o.id}">${ic("plus")}Registrar cobrança</button></div>
+    ${lista.length ? `<div class="cob-list">${cobItens(lista, "ordens", o.id)}</div>` : '<p class="muted small">Nenhuma cobrança registrada.</p>'}</div>`;
+}
+function cobModal({ oid, pid }) {
+  const p = pid ? DB.get("pagamentos", pid) : null;
+  const [tabela, rec] = oid ? ["ordens", DB.get("ordens", oid)] : cobAlvo(p);
+  if (!rec) return;
+  const o = tabela === "ordens" ? rec : null;
+  const falta = o ? pagOS(o).falta : Number(p?.valor) || 0;
+  const lista = cobLista(rec);
+  formModal({
+    title: `Registrar cobrança · ${esc(rec.cliente || "")}`,
+    fields: [
+      { name: "em", label: "Data da cobrança", type: "date", required: true },
+      { name: "promessa", label: "Prometeu pagar em (opcional)", type: "date" },
+      { name: "nota", label: "O que foi combinado / resposta do aluno", type: "textarea", full: true, rows: 3, ph: "Ex.: cobrei pelo WhatsApp, disse que paga dia 30" },
+    ],
+    data: { em: todayISO() },
+    extra: `<p class="muted small">${esc(o?.numero || p?.descricao || "")} · falta receber ${money(falta)}. Com data prometida, a cobrança sai da lista de prioridade e volta se a data passar sem pagamento.</p>
+      ${lista.length ? `<h4 class="cob-tit">Cobranças anteriores</h4><div class="cob-list">${cobItens(lista, tabela, rec.id)}</div>` : ""}`,
+    saveLabel: "Registrar",
+    onSave: async (d) => {
+      const atual = DB.get(tabela, rec.id);
+      const novo = { id: Math.random().toString(36).slice(2, 10), em: d.em, promessa: d.promessa || "", nota: (d.nota || "").trim(), por: S.user.nome, valor: falta, criado: new Date().toISOString() };
+      await DB.save(tabela, { ...atual, cobrancas: [...(atual.cobrancas || []), novo] });
+      toast("Cobrança registrada");
+    },
+  });
+}
+async function cobApagar(d) {
+  const rec = DB.get(d.t, d.id);
+  if (!rec || !confirm("Apagar este registro de cobrança?")) return;
+  await DB.save(d.t, { ...rec, cobrancas: (rec.cobrancas || []).filter((c) => c.id !== d.c) });
+  closeModal(); render(); toast("Registro apagado");
+}
 function pagamentosBox(o) {
   const pg = pagOS(o);
   return `<div class="pay-box">
@@ -2121,7 +2176,9 @@ function montarPlanilhaFinanceiro() {
     dash,
     aba("Pedidos fechados", colsOS, D.fechados.map(linhaOS)),
     aba("Recebimentos", [{ t: "Data do pagamento", type: "date" }, { t: "Cliente", w: 22 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Forma", w: 18 }, { t: "Valor", type: "money", soma: 1 }], D.recebidos.map((p) => [p.pago_em, p.cliente || "", p.descricao || "", osDe(p), p.forma || "", Number(p.valor) || 0])),
-    aba("Contas a receber", [{ t: "Vencimento", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }, { t: "Dias para vencer", type: "int" }], D.emAberto.map((p) => [p.vencimento, p.cliente || "", p.telefone || "", p.descricao || "", osDe(p), Number(p.valor) || 0, parcSt(p) === "Pendente" ? "A receber" : parcSt(p), p.vencimento ? diffDays(p.vencimento) : ""]), { vazio: "Nenhuma parcela em aberto." }),
+    aba("Contas a receber", [{ t: "Vencimento", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }, { t: "Dias para vencer", type: "int" }, { t: "Cobranças", type: "int" }, { t: "Última cobrança", type: "date" }, { t: "Prometeu pagar em", type: "date" }, { t: "Última anotação", w: 40 }], D.emAberto.map((p) => { const cs = cobDe(p), u = cs[cs.length - 1]; return [p.vencimento, p.cliente || "", p.telefone || "", p.descricao || "", osDe(p), Number(p.valor) || 0, parcSt(p) === "Pendente" ? "A receber" : parcSt(p), p.vencimento ? diffDays(p.vencimento) : "", cs.length, u?.em || "", promessaDe(cs), u?.nota || ""]; }), { vazio: "Nenhuma parcela em aberto." }),
+    aba("Histórico de cobranças", [{ t: "Data da cobrança", type: "date" }, { t: "Cliente", w: 22 }, { t: "OS / parcela", w: 26 }, { t: "Valor em aberto", type: "money" }, { t: "Prometeu pagar em", type: "date" }, { t: "Anotação", w: 50 }, { t: "Registrado por" }],
+      [...D.ordens.flatMap((o) => (o.cobrancas || []).map((c) => [c.em, o.cliente || "", o.numero || "", Number(c.valor) || 0, c.promessa || "", c.nota || "", c.por || ""])), ...D.pags.filter((p) => !p.ordem_id).flatMap((p) => (p.cobrancas || []).map((c) => [c.em, p.cliente || "", p.descricao || "", Number(c.valor) || 0, c.promessa || "", c.nota || "", c.por || ""]))].sort((a, b) => (b[0] || "").localeCompare(a[0] || "")), { totais: false, vazio: "Nenhuma cobrança registrada." }),
     aba("Contas a pagar", [{ t: "Vencimento", type: "date" }, { t: "Pago em", type: "date" }, { t: "Descrição", w: 30 }, { t: "Categoria", w: 22 }, { t: "Fornecedor", w: 18 }, { t: "Tipo de despesa", w: 16 }, { t: "Repetir" }, { t: "Forma", w: 18 }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }],
       D.desp.filter((d) => per.dentro(d.pago_em) || per.dentro(d.vencimento) || !d.pago_em).sort((a, b) => (a.vencimento || "").localeCompare(b.vencimento || "")).map((d) => [d.vencimento, d.pago_em || "", d.descricao || "", d.categoria || "", d.fornecedor || "", ehTrafego(d) ? "Variável" : "Fixa", d.recorrencia || "", d.forma || "", Number(d.valor) || 0, despSt(d)])),
     aba("Fixas x variáveis", [{ t: "Tipo de despesa", w: 22 }, { t: "Grupo", w: 30 }, { t: "Pago", type: "money", soma: 1 }, { t: "A pagar", type: "money", soma: 1 }, { t: "Total", type: "money", soma: 1 }, { t: "% das despesas", w: 16 }],
@@ -2196,12 +2253,12 @@ PAGES.receber = () => {
       ${list.length ? `<div class="table-wrap"><table class="tbl">
         <thead><tr><th>Pedido</th><th>Etapa da OS</th><th>Fase do pagamento</th><th class="r">Recebido</th><th class="r">Falta</th><th class="r">Ações</th></tr></thead>
         <tbody>${list.map(({ o, pg }) => `<tr data-act="edit-os" data-id="${o.id}">
-          <td><div class="cell-main"><b>${esc(o.cliente)}</b><span>${esc(o.numero || "")} · ${esc(o.servico || "")}</span></div></td>
+          <td><div class="cell-main"><b>${esc(o.cliente)}</b><span>${esc(o.numero || "")} · ${esc(o.servico || "")}</span>${pg.falta > 0 ? resumoCob(cobLista(o)) : ""}</div></td>
           <td>${pill(o.status, "os")}</td>
           <td><div class="steps">${[["Entrada", pg.pago > 0], ["Quitação", pg.falta <= 0], ["Arquivo liberado", o.status === "Finalizado"]].map(([l, ok]) => `<span class="${ok ? "ok" : ""}">${ok ? ic("check", "sm") : ""}${l}</span>`).join("")}</div></td>
           <td class="r"><div class="cell-main"><b>${money(pg.pago)}</b><span>de ${money(pg.total)}</span></div></td>
           <td class="r"><b class="${pg.falta ? "late-txt" : ""}">${money(pg.falta)}</b></td>
-          <td class="r nowrap">${pg.falta > 0 ? `${waBtn(o.telefone, cobrancaTxt({ cliente: o.cliente, valor: pg.falta, descricao: `${o.numero} · ${o.servico}`, vencimento: pg.ps.find((p) => !p.pago_em)?.vencimento || todayISO() }))}<button class="btn btn-ghost sm ok" data-act="receber-os" data-id="${o.id}">${ic("check")}Registrar pagamento</button>` : '<span class="pill pill-green">Quitado</span>'}</td>
+          <td class="r nowrap">${pg.falta > 0 ? `${waBtn(o.telefone, cobrancaTxt({ cliente: o.cliente, valor: pg.falta, descricao: `${o.numero} · ${o.servico}`, vencimento: pg.ps.find((p) => !p.pago_em)?.vencimento || todayISO() }))}<button class="icon-btn" data-act="cob-add" data-oid="${o.id}" title="Registrar cobrança">${ic("edit")}</button><button class="btn btn-ghost sm ok" data-act="receber-os" data-id="${o.id}">${ic("check")}Registrar pagamento</button>` : '<span class="pill pill-green">Quitado</span>'}</td>
         </tr>`).join("")}</tbody></table></div>` : empty("Nenhum pedido aqui.")}`;
   } else {
     const tab = S.tabs.financeiro || "abertos";
@@ -2215,10 +2272,10 @@ PAGES.receber = () => {
         <tbody>${list.map((p) => { const st = parcSt(p); return `<tr data-act="edit-pag" data-id="${p.id}">
           <td>${p.pago_em ? fmtDate(p.vencimento) : prazoBadge(p.vencimento)}</td>
           <td><b>${esc(p.cliente)}</b></td>
-          <td>${esc(p.descricao || "—")}</td><td class="r"><b>${money(p.valor)}</b></td>
+          <td><div class="cell-main"><span class="cm-txt">${esc(p.descricao || "—")}</span>${p.pago_em || (p.ordem_id && DB.get("ordens", p.ordem_id) && parcelasOS(DB.get("ordens", p.ordem_id)).find((x) => !x.pago_em)?.id !== p.id) ? "" : resumoCob(cobDe(p))}</div></td><td class="r"><b>${money(p.valor)}</b></td>
           <td><span class="pill pill-${st === "Pago" ? "green" : st === "Atrasado" ? "red" : "amber"}">${st}</span></td>
           <td>${p.pago_em ? `${fmtDate(p.pago_em)} <span class="muted">· ${esc(p.forma || "")}</span>` : '<span class="muted">—</span>'}</td>
-          <td class="r nowrap">${p.pago_em ? "" : `${waBtn(p.telefone, cobrancaTxt(p))}<button class="btn btn-ghost sm ok" data-act="pagar" data-id="${p.id}">${ic("check")}Registrar</button>`}</td>
+          <td class="r nowrap">${p.pago_em ? "" : `${waBtn(p.telefone, cobrancaTxt(p))}<button class="icon-btn" data-act="cob-add" data-pid="${p.id}" title="Registrar cobrança">${ic("edit")}</button><button class="btn btn-ghost sm ok" data-act="pagar" data-id="${p.id}">${ic("check")}Registrar</button>`}</td>
         </tr>`; }).join("")}</tbody></table></div>` : empty("Nenhum lançamento aqui.")}`;
   }
   return `
@@ -3056,7 +3113,7 @@ function osModal(o = {}) {
   }, 0);
   formModal({
     title: novo ? "Nova ordem de serviço" : `${esc(o.numero || "Demanda")} · ${esc(o.cliente)}`, fields: F.os(), data, size: "lg",
-    extra: novo ? "" : `<div class="modal-actions"><a class="btn btn-ghost sm" href="${gcalLink(o)}" target="_blank" rel="noopener">${ic("calendar")}Agendar produção no Google Agenda</a>${o.link_visualizacao ? `<a class="btn btn-ghost sm" href="${esc(o.link_visualizacao)}" target="_blank" rel="noopener">${ic("ext")}Abrir link de visualização</a>` : ""}${waBtn(o.telefone)}</div>${pagamentosBox(o)}${pvBoxOS(o)}`,
+    extra: novo ? "" : `<div class="modal-actions"><a class="btn btn-ghost sm" href="${gcalLink(o)}" target="_blank" rel="noopener">${ic("calendar")}Agendar produção no Google Agenda</a>${o.link_visualizacao ? `<a class="btn btn-ghost sm" href="${esc(o.link_visualizacao)}" target="_blank" rel="noopener">${ic("ext")}Abrir link de visualização</a>` : ""}${waBtn(o.telefone)}</div>${pagamentosBox(o)}${cobBox(o)}${pvBoxOS(o)}`,
     onSave: async (d) => {
       const antes = (novo ? {} : DB.get("ordens", o.id)?.checklist) || {};
       d.checklist = Object.fromEntries(CHECK_OS.filter(([k]) => d["ck_" + k]).map(([k]) => [k, antes[k] || { em: todayISO(), por: S.user.nome }]));
@@ -3156,6 +3213,8 @@ const ACT = {
   "edit-pag": (d) => pagModal(DB.get("pagamentos", d.id)),
   pagar: (d) => registrarPagamento(d.id),
   "receber-os": (d) => receberOS(d.id),
+  "cob-add": (d) => cobModal({ oid: d.oid, pid: d.pid }),
+  "cob-del": (d) => cobApagar(d),
   "ver-arquivadas": () => { S.f.prodView = "arquivo"; render(); window.scrollTo(0, 0); },
   "arq-sem": (d) => { S.f.arqSem = d.v; render(); },
   "prod-view": (d) => { S.f.prodView = d.v; if (d.v !== "arquivo") localStorage.setItem("ax_prodview", d.v); render(); },
