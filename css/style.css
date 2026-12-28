@@ -946,3 +946,10 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .cob-dt { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .cob-dt .pill { font-weight: 600; }
 .cob-item { grid-template-columns: 130px 1fr auto; }
+
+/* Tabelas que cabem na tela sem rolagem lateral */
+.tbl td .due { white-space: normal; line-height: 1.35; min-width: 140px; }
+.tbl .status-sel { max-width: 180px; text-overflow: ellipsis; }
+.tbl td.orc-acts { white-space: normal; min-width: 210px; }
+.tbl td.orc-acts > * { margin: 2px 0; }
+@media (max-width: 1600px) { .tbl td.os-acts { white-space: normal; width: 84px; min-width: 84px; } }

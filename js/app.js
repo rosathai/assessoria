@@ -887,7 +887,7 @@ PAGES.orcamentos = () => {
       <td><div class="cell-main"><b>${esc(o.cliente)}</b><span>${esc(tituloOrc(o))}</span></div></td>
       <td class="r"><b>${money(totalOrc(o))}</b></td>
       <td><div class="cell-main">${pill(o.status, "orcamento")}<span>${info}</span></div></td>
-      <td class="r nowrap">${pend ? decisao(o) : o.status === "Rascunho" ? `<button class="btn btn-primary sm" data-act="edit-orc" data-id="${o.id}">${ic("chat")}Revisar e enviar</button>` : ""}
+      <td class="r orc-acts">${pend ? decisao(o) : o.status === "Rascunho" ? `<button class="btn btn-primary sm" data-act="edit-orc" data-id="${o.id}">${ic("chat")}Revisar e enviar</button>` : ""}
         <span class="row-tools">${waBtn(o.telefone, propostaTxt(o))}<button class="icon-btn" data-act="copiar-proposta" data-id="${o.id}" title="Copiar texto da proposta">${ic("copy")}</button></span></td>
     </tr>`;
   };
@@ -1482,7 +1482,7 @@ PAGES.producao = () => {
         <td>${prazoOS(o)}</td>
         <td><select class="status-sel sel-${ST.os[o.status] || "gray"}" data-stop data-chg="os-status" data-id="${o.id}">${etapas.map((e) => `<option ${e === o.status ? "selected" : ""}>${e}</option>`).join("")}</select></td>
         <td><div class="cell-main">${fasePill(pg.fase)}<span>${pg.total ? `${money(pg.pago)} de ${money(pg.total)}` : "—"}</span></div></td>
-        <td class="r nowrap">${ENTREGA_ST.includes(o.status) ? `<button class="icon-btn" data-act="msg-entrega" data-id="${o.id}" title="Mensagem de entrega">${ic("copy")}</button>` : ""}${pg.falta > 0 ? `<button class="icon-btn" data-act="receber-os" data-id="${o.id}" title="Registrar pagamento">${ic("money")}</button>` : ""}<a class="icon-btn" data-stop href="${gcalLink(o)}" target="_blank" rel="noopener" title="Agendar produção no Google Agenda">${ic("calendar")}</a>${waBtn(o.telefone)}</td>
+        <td class="r os-acts">${ENTREGA_ST.includes(o.status) ? `<button class="icon-btn" data-act="msg-entrega" data-id="${o.id}" title="Mensagem de entrega">${ic("copy")}</button>` : ""}${pg.falta > 0 ? `<button class="icon-btn" data-act="receber-os" data-id="${o.id}" title="Registrar pagamento">${ic("money")}</button>` : ""}<a class="icon-btn" data-stop href="${gcalLink(o)}" target="_blank" rel="noopener" title="Agendar produção no Google Agenda">${ic("calendar")}</a>${waBtn(o.telefone)}</td>
       </tr>`; }).join("")}</tbody></table></div>` : empty("Nenhuma ordem com esses filtros.", "filter");
   }
 
