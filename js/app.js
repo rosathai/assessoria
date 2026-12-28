@@ -817,7 +817,7 @@ function propostaTxt(o) {
     L.push("");
   }
   const inc = linhas(o.inclusos ?? o.escopo);
-  if (inc.length) { L.push("*O que está incluso:*"); inc.forEach((l) => L.push(`✅ ${l}`)); L.push(""); }
+  if (inc.length) { L.push("*O que está incluso:*"); inc.forEach((l) => L.push(`• ${l}`)); L.push(""); }
   const tx = taxaUrg(o);
   if (tx) {
     const c = urgCond(o);
@@ -1115,12 +1115,14 @@ function planilhaRelOS() {
 function instDoOrc(o) {
   const c = contatoDaOS(o);
   if (c?.instituicao) return c.instituicao.trim();
+  if (o.instituicao) return String(o.instituicao).trim();
   const partes = String(o.curso || "").split(/\s[·–-]\s/);
   if (partes.length > 1) return partes.slice(1).join(" – ").trim();
   const t = tituloOrc(o);
   if (catServ(t) === "Projeto de Extensão" && t.includes(" – ")) return t.split(" – ").slice(1).join(" – ").replace(/\s*\(.*\)\s*$/, "").trim();
   return "Não informada";
 }
+const partesCurso = (t) => { const p = String(t || "").split(/\s[·–-]\s/); return p.length > 1 ? [p[0].trim(), p.slice(1).join(" – ").trim()] : [String(t || "").trim(), ""]; };
 const cursoDoOrc = (o) => contatoDaOS(o)?.curso?.trim() || String(o.curso || "").split(/\s[·–-]\s/)[0].trim() || "Não informado";
 function rankOrc(list, fn) {
   const m = new Map();
@@ -2869,11 +2871,11 @@ function orcModal(o = {}, contatoId) {
   if (novo) {
     const c = contatoId ? DB.get("contatos", contatoId) : null;
     d = { numero: nextNum("orcamentos", "PROP", 1000), responsavel: S.user.nome, status: "Rascunho", validade_dias: 7, condicao: "50/50",
-      cliente: c?.nome || "", telefone: c?.telefone || "", contato_id: c?.id || "", curso: c?.instituicao || "", desconto: "", itens: [], inclusos: "", observacoes: PADRAO_OBS() };
+      cliente: c?.nome || "", telefone: c?.telefone || "", contato_id: c?.id || "", curso: c?.curso || "", instituicao: c?.instituicao || "", desconto: "", itens: [], inclusos: "", observacoes: PADRAO_OBS() };
     const s = c && servDef(c.servico);
     if (s) { d.itens = [novoItem(s)]; d.inclusos = inclusosPadrao(s).join("\n"); }
   } else {
-    d = { ...o, itens: itensOf(o).map((i) => ({ ...i })), inclusos: o.inclusos ?? o.escopo ?? "", observacoes: o.observacoes ?? PADRAO_OBS(), condicao: o.condicao || "50/50" };
+    d = { ...o, ...(o.instituicao === undefined ? (([curso, instituicao]) => ({ curso, instituicao }))(partesCurso(o.curso)) : {}), itens: itensOf(o).map((i) => ({ ...i })), inclusos: o.inclusos ?? o.escopo ?? "", observacoes: o.observacoes ?? PADRAO_OBS(), condicao: o.condicao || "50/50" };
   }
   const itens = d.itens;
   const incl = linhas(d.inclusos);
@@ -2887,8 +2889,9 @@ function orcModal(o = {}, contatoId) {
           ${f({ name: "telefone", label: "WhatsApp do cliente", required: true, ph: "(11) 91234-5678" }, d.telefone)}
           ${f({ name: "cliente", label: "Nome do cliente", required: true, ph: "Digite o WhatsApp primeiro" }, d.cliente)}
           <div class="cli-hint full" id="cliHint"></div>
-          ${f({ name: "curso", label: "Curso / instituição (opcional)", ph: "Ex.: Educação Física – UNIP" }, d.curso)}
-          ${f({ name: "titulo", label: "Título da proposta (opcional)", ph: "Usa o nome do serviço se ficar vazio" }, d.titulo)}
+          ${f({ name: "curso", label: "Curso (opcional)", ph: "Ex.: Educação Física" }, d.curso)}
+          ${f({ name: "instituicao", label: "Faculdade / instituição (opcional)", ph: "Ex.: UNIP" }, d.instituicao)}
+          ${f({ name: "titulo", label: "Título da proposta (opcional)", ph: "Usa o nome do serviço se ficar vazio", full: true }, d.titulo)}
         </div>
         <h4 class="sec-t">Serviços</h4>
         <div id="itens"></div>
@@ -2995,7 +2998,7 @@ function orcModal(o = {}, contatoId) {
     if (ac === "fechar") pop.hidden = true;
     if (ac === "remover") { urg = null; pop.hidden = true; refresh(); toast("Taxa de urgência removida"); }
     if (ac === "aplicar") { urg = { ...tmp, prazo_padrao: (tmp.prazo_padrao || "").trim() }; pop.hidden = true; refresh(); }
-    if (e.target === pop) pop.hidden = true;
+    if (e.target === pop && downAlvo === pop) pop.hidden = true;
   });
 
   $("#addServ").onchange = (e) => {
@@ -3043,9 +3046,11 @@ function orcModal(o = {}, contatoId) {
   });
   const acharCliente = (tel) => {
     const c = T("contatos").find((x) => mesmoTel(x.telefone, tel));
-    if (c) return { nome: c.nome, contato: c, curso: [c.curso, c.instituicao].filter(Boolean).join(" – ") };
+    if (c) return { nome: c.nome, contato: c, curso: c.curso || "", inst: c.instituicao || "" };
     const o = [...T("ordens"), ...T("orcamentos")].find((x) => mesmoTel(x.telefone, tel));
-    return o ? { nome: o.cliente, curso: o.instituicao || o.curso } : null;
+    if (!o) return null;
+    const [cu, ins] = o.instituicao !== undefined && o.curso !== undefined ? [o.curso || "", o.instituicao || ""] : partesCurso(o.curso || o.instituicao);
+    return { nome: o.cliente, curso: cu, inst: ins };
   };
   let autoNome = false;
   const identificar = (focar) => {
@@ -3062,6 +3067,7 @@ function orcModal(o = {}, contatoId) {
         el.cliente.value = achado.nome; el.cliente.readOnly = true; autoNome = true;
         d.contato_id = achado.contato?.id || "";
         if (!el.curso.value && achado.curso) el.curso.value = achado.curso;
+        if (!el.instituicao.value && achado.inst) el.instituicao.value = achado.inst;
         const n = T("orcamentos").filter((x) => x.id !== d.id && mesmoTel(x.telefone, el.telefone.value)).length;
         hint("ok", `${ic("check", "sm")}<span><b>Cliente já cadastrado.</b> ${achado.contato ? `${esc(achado.contato.situacao || "Estudando")}.` : ""} ${n ? `${n} proposta${n > 1 ? "s" : ""} anterior${n > 1 ? "es" : ""}.` : ""}</span>`);
       } else {
@@ -3091,8 +3097,13 @@ function orcModal(o = {}, contatoId) {
     if (primeiroEnvio) { rec.status = "Enviado"; rec.enviado_em = todayISO(); rec.created_at = new Date().toISOString(); }
     try {
       if (!rec.contato_id && !T("contatos").some((x) => mesmoTel(x.telefone, rec.telefone))) {
-        const novoC = await DB.save("contatos", { nome: rec.cliente.trim(), telefone: rec.telefone, curso: rec.curso || "", instituicao: "", situacao: "Estudando", data_cadastro: todayISO(), servico: tituloOrc(rec), origem: "WhatsApp", status: "Em atendimento", responsavel: rec.responsavel, ultima_interacao: todayISO(), historico: [{ data: new Date().toISOString(), nota: `Cadastrado pelo orçamento ${rec.numero}.`, por: S.user.nome }] });
+        const novoC = await DB.save("contatos", { nome: rec.cliente.trim(), telefone: rec.telefone, curso: (rec.curso || "").trim(), instituicao: (rec.instituicao || "").trim(), situacao: "Estudando", data_cadastro: todayISO(), servico: tituloOrc(rec), origem: "WhatsApp", status: "Em atendimento", responsavel: rec.responsavel, ultima_interacao: todayISO(), historico: [{ data: new Date().toISOString(), nota: `Cadastrado pelo orçamento ${rec.numero}.`, por: S.user.nome }] });
         rec.contato_id = novoC.id;
+      } else {
+        // cliente já cadastrado: completa curso e faculdade que ainda estiverem em branco
+        const cc = (rec.contato_id && DB.get("contatos", rec.contato_id)) || T("contatos").find((x) => mesmoTel(x.telefone, rec.telefone));
+        const falta = cc && { ...(!cc.curso && rec.curso?.trim() ? { curso: rec.curso.trim() } : {}), ...(!cc.instituicao && rec.instituicao?.trim() ? { instituicao: rec.instituicao.trim() } : {}) };
+        if (falta && Object.keys(falta).length) await DB.save("contatos", { ...cc, ...falta });
       }
       const saved = await DB.save("orcamentos", rec);
       if (primeiroEnvio) await agendarRetorno(saved, 2, `Retorno da proposta ${saved.numero}`, "Orçamento enviado", `Proposta ${saved.numero} enviada (${money(totalOrc(saved))}).`);
@@ -3132,7 +3143,7 @@ async function aprovar(id) {
   if (!confirm(`Marcar ${o.numero} como ACEITO — de ${o.cliente} (${money(total)})?\n\nVai criar a demanda na Produção e ${parcelas.length === 2 ? `2 parcelas de ${money(ent)} (entrada e entrega)` : `1 lançamento de ${money(total)}`} no Financeiro.`)) return;
   try {
     const os = await DB.save("ordens", {
-      numero: nextNum("ordens", "OS", 1000), cliente: o.cliente, telefone: o.telefone, servico: tituloOrc(o), instituicao: contatoDaOS(o)?.instituicao || "", curso: contatoDaOS(o)?.curso || o.curso || "",
+      numero: nextNum("ordens", "OS", 1000), cliente: o.cliente, telefone: o.telefone, servico: tituloOrc(o), instituicao: contatoDaOS(o)?.instituicao || o.instituicao || "", curso: contatoDaOS(o)?.curso || o.curso || "",
       responsavel: o.responsavel || S.user.nome, data_fechamento: todayISO(), prazo: o.prazo_entrega || addDays(todayISO(), 15), status: "Aguardando pagamento de entrada",
       valor: total, obs: [taxaUrg(o) ? `⚡ URGENTE: ${urgCond(o)?.nome || "taxa de urgência"} (+${o.urgencia.pct}%)` : "", itensOf(o).map(itemLabel).join("\n"), linhas(o.inclusos ?? o.escopo).map((l) => "• " + l).join("\n")].filter(Boolean).join("\n\n"), orcamento_id: o.id,
     });
@@ -3232,7 +3243,7 @@ function toCSV(rows) {
 
 const ACT = {
   "close-modal": closeModal,
-  "close-modal-bg": (d, el, e) => { if (e.target === el) closeModal(); },
+  "close-modal-bg": (d, el, e) => { if (e.target === el && downAlvo === el) closeModal(); },
   go: (d) => (location.hash = "#/" + d.v),
   "go-minhas": () => { S.f.prodResp = S.user.nome; S.f.prodEtapa = "abertas"; location.hash = "#/producao"; render(); },
   tab: (d) => { S.tabs[d.page] = d.v; render(); },
@@ -3465,6 +3476,8 @@ document.addEventListener("copy", (e) => {
   e.clipboardData.setData("text/plain", limpo);
   e.preventDefault();
 });
+let downAlvo = null; // onde o botão do mouse foi pressionado: arrastar para fora da janela não fecha
+document.addEventListener("mousedown", (e) => { downAlvo = e.target; }, true);
 document.addEventListener("click", (e) => {
   if (S.kOpen && !e.target.closest(".ksort-wrap")) { S.kOpen = null; render(); }
   const el = e.target.closest("[data-act]");

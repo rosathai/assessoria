@@ -671,7 +671,7 @@ main { padding: 22px 24px 50px; max-width: none; }
 .avisos-w .card-head h3 { display: flex; align-items: center; gap: 6px; }
 
 /* cliente identificado pelo WhatsApp */
-.cli-hint { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--muted); margin-top: -4px; }
+.cli-hint { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--muted); margin-top: -4px; grid-column: 1 / -1; }
 .cli-hint.ok { color: var(--green); }
 .cli-hint.new { color: var(--primary); }
 .cli-hint b { font-weight: 600; }
