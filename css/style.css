@@ -515,7 +515,7 @@ body { font-size: 13.5px; letter-spacing: -.003em; }
 .topbar { padding: 10px 24px; gap: 12px; background: rgba(255,255,255,.92); }
 .topbar h1 { font-size: 13px; font-weight: 500; color: var(--muted); }
 .top-date { font-size: 12.5px; }
-main { padding: 22px 24px 50px; max-width: 1320px; }
+main { padding: 22px 24px 50px; max-width: none; }
 .page { gap: 16px; }
 .page-head h2 { font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
 .page-head p { font-size: 13px; }
