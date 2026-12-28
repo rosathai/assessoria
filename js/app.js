@@ -130,6 +130,10 @@ const PROP_ABERTAS = ["Enviado", "Sem retorno"];
 const retornoDe = (o) => o.proximo_retorno || addDays((o.enviado_em || o.created_at || todayISO()).slice(0, 10), 2);
 const followups = () => M(T("orcamentos")).filter((o) => PROP_ABERTAS.includes(o.status)).map((o) => ({ ...o, proximo_retorno: retornoDe(o) }));
 const telKey = (t) => { let d = String(t || "").replace(/\D/g, ""); if (d.length >= 12 && d.startsWith("55")) d = d.slice(2); return d; };
+// telefone para exibir: (xx) xxxxx-xxxx ou (xx) xxxx-xxxx; formatos fora do padrão ficam como foram digitados
+const fmtTel = (t) => { const d = telKey(t); if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`; if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`; return String(t || "").trim(); };
+// máscara enquanto digita
+const maskTel = (v) => { const d = telKey(v).slice(0, 11); if (!d) return ""; if (d.length <= 2) return `(${d}`; if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`; if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`; return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`; };
 const mesmoTel = (a, b) => { const x = telKey(a), y = telKey(b); return x.length >= 10 && y.length >= 10 && x.slice(0, 2) === y.slice(0, 2) && x.slice(-8) === y.slice(-8); };
 const osAbertas = () => M(T("ordens")).filter((o) => o.status !== "Finalizado");
 const parcSt = (p) => (p.pago_em ? "Pago" : diffDays(p.vencimento) < 0 ? "Atrasado" : "Pendente");
@@ -150,7 +154,7 @@ const closeModal = () => ($("#modal-root").innerHTML = "");
 const CHECK_OS = [["trello", "Cadastrado no Trello"], ["pasta", "Abertura de pasta"], ["cronograma", "Cadastrado no cronograma"], ["prazo_aluno", "Prazo de entrega enviado ao aluno"]];
 const checkFeitos = (o) => CHECK_OS.filter(([k]) => (o.checklist || {})[k]).length;
 function field(f, v) {
-  const val = v ?? f.default ?? "";
+  const val = f.name === "telefone" ? fmtTel(v ?? f.default ?? "") : v ?? f.default ?? "";
   let input;
   if (f.type === "checklist") {
     const ck = v || {};
@@ -396,7 +400,7 @@ const tabs = (page, items, cur) =>
 const searchBox = (key, ph) =>
   `<label class="search">${ic("search")}<input id="q-${key}" data-q="${key}" value="${esc(S.q[key] || "")}" placeholder="${ph}"></label>`;
 const empty = (msg, icon = "inbox") => `<div class="empty">${ic(icon)}<p>${msg}</p></div>`;
-const match = (obj, key, fields) => { const q = (S.q[key] || "").trim().toLowerCase(); return !q || fields.some((f) => String(obj[f] || "").toLowerCase().includes(q)); };
+const match = (obj, key, fields) => { const q = (S.q[key] || "").trim().toLowerCase(); const qd = /[a-z]/.test(q) ? "" : q.replace(/\D/g, ""); return !q || fields.some((f) => String(obj[f] || "").toLowerCase().includes(q) || (qd.length >= 3 && String(obj[f] || "").replace(/\D/g, "").includes(qd))); };
 const sel = (id, label, opts, cur) =>
   `<label class="fsel"><span>${label}</span><select data-chg="filtro" data-k="${id}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
 
@@ -690,7 +694,7 @@ PAGES.contatos = () => {
     ${list.length ? `<div class="table-wrap"><table class="tbl">
       <thead><tr><th>Cliente</th><th>Curso</th><th>Instituição</th><th>Cadastro</th><th>Últ. interação</th><th class="r">Propostas</th><th>Status</th><th class="r"></th></tr></thead>
       <tbody>${list.map(({ c, x }) => `<tr data-act="edit-contato" data-id="${c.id}">
-        <td><div class="cell-main"><b>${esc(c.nome)}</b><span>${esc(c.telefone || "")}</span></div></td>
+        <td><div class="cell-main"><b>${esc(c.nome)}</b><span>${esc(fmtTel(c.telefone))}</span></div></td>
         <td>${esc(c.curso || "—")}</td><td>${esc(c.instituicao || "—")}</td>
         <td class="nowrap">${fmtDate(cadastroDe(c))}</td><td class="nowrap">${fmtDate(x.ult)}</td>
         <td class="r">${x.enviadas.length}</td>
@@ -1228,7 +1232,7 @@ function planilhaRelOrc() {
   const folhas = [
     dash,
     aba("Propostas do período", [{ t: "Nº" }, { t: "Enviada em", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Serviço", w: 32 }, { t: "Tipo", w: 20 }, { t: "Instituição", w: 22 }, { t: "Curso", w: 20 }, { t: "Valor orçado", type: "money", soma: 1 }, { t: "Desconto", type: "money", soma: 1 }, { t: "Situação", type: "status", w: 16 }, { t: "Dias até a resposta", type: "int" }, { t: "Motivo da perda", w: 26 }],
-      env.slice().sort((a, b) => dataEnvio(a).localeCompare(dataEnvio(b))).map((o) => [o.numero || "", dataEnvio(o), o.cliente || "", o.telefone || "", tituloOrc(o), catServ(tituloOrc(o)), instDoOrc(o), cursoDoOrc(o), totalOrc(o), Number(o.desconto) || 0, o.status === "Enviado" ? "Aguardando" : o.status || "", dias(o), o.motivo_perda || ""]), { vazio: "Nenhuma proposta enviada no período." }),
+      env.slice().sort((a, b) => dataEnvio(a).localeCompare(dataEnvio(b))).map((o) => [o.numero || "", dataEnvio(o), o.cliente || "", fmtTel(o.telefone), tituloOrc(o), catServ(tituloOrc(o)), instDoOrc(o), cursoDoOrc(o), totalOrc(o), Number(o.desconto) || 0, o.status === "Enviado" ? "Aguardando" : o.status || "", dias(o), o.motivo_perda || ""]), { vazio: "Nenhuma proposta enviada no período." }),
     aba("Por serviço", colsRk("Serviço"), linRk(servs)),
     aba("Por tipo de serviço", colsRk("Tipo de serviço"), linRk(cats)),
     aba("Por instituição", colsRk("Instituição"), linRk(insts)),
@@ -1273,7 +1277,7 @@ function pvBuscar() {
       .sort((a, b) => numOS(b) - numOS(a)).slice(0, 8);
     box.innerHTML = lista.length ? lista.map((o) => `<button type="button" class="pv-op" data-act="pv-escolher" data-id="${o.id}">
         <span class="mono">${esc(o.numero || "")}</span>
-        <span class="pv-op-main"><b>${esc(o.cliente)}</b><small>${esc(o.servico || "")} · ${esc(o.telefone || "sem telefone")}</small></span>
+        <span class="pv-op-main"><b>${esc(o.cliente)}</b><small>${esc(o.servico || "")} · ${esc(fmtTel(o.telefone) || "sem telefone")}</small></span>
         <span class="pv-op-st">${pill(o.status, "os")}${pvAbertos(o).length ? '<small class="late-txt">já tem chamado aberto</small>' : `<small class="muted">${o.status === "Finalizado" ? "finalizada em " + fmtDate(dataFim(o)) : "prazo " + (o.prazo ? fmtDate(o.prazo) : "—")}</small>`}</span>
       </button>`).join("") : '<p class="muted small">Nenhuma O.S. encontrada.</p>';
   };
@@ -2223,12 +2227,12 @@ function montarPlanilhaFinanceiro() {
   // ---- abas de dados (todas com filtro no cabeçalho)
   const aba = (nome, cols, rows, opts = {}) => { const f = xFolha(nome); f.congelar = 1; xTabela(f, 1, 0, cols, rows, opts); return f; };
   const colsOS = [{ t: "OS" }, { t: "Fechamento", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Serviço", w: 28 }, { t: "Responsável" }, { t: "Etapa", w: 22 }, { t: "Valor total", type: "money", soma: 1 }, { t: "Recebido", type: "money", soma: 1 }, { t: "Falta", type: "money", soma: 1 }, { t: "Fase do pagamento", type: "status", w: 20 }];
-  const linhaOS = (o) => { const pg = pagOS(o); return [o.numero || "", fechamentoOS(o), o.cliente || "", o.telefone || "", o.servico || "", o.responsavel || "", o.status || "", pg.total, pg.pago, pg.falta, pg.fase]; };
+  const linhaOS = (o) => { const pg = pagOS(o); return [o.numero || "", fechamentoOS(o), o.cliente || "", fmtTel(o.telefone), o.servico || "", o.responsavel || "", o.status || "", pg.total, pg.pago, pg.falta, pg.fase]; };
   const folhas = [
     dash,
     aba("Pedidos fechados", colsOS, D.fechados.map(linhaOS)),
     aba("Recebimentos", [{ t: "Data do pagamento", type: "date" }, { t: "Cliente", w: 22 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Forma", w: 18 }, { t: "Valor", type: "money", soma: 1 }], D.recebidos.map((p) => [p.pago_em, p.cliente || "", p.descricao || "", osDe(p), p.forma || "", Number(p.valor) || 0])),
-    aba("Contas a receber", [{ t: "Vencimento", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }, { t: "Dias para vencer", type: "int" }, { t: "Cobranças", type: "int" }, { t: "Última cobrança", type: "date" }, { t: "Prometeu pagar em", type: "date" }, { t: "Última anotação", w: 40 }], D.emAberto.map((p) => { const cs = cobDe(p), u = cs[cs.length - 1]; return [p.vencimento, p.cliente || "", p.telefone || "", p.descricao || "", osDe(p), Number(p.valor) || 0, parcSt(p) === "Pendente" ? "A receber" : parcSt(p), p.vencimento ? diffDays(p.vencimento) : "", cs.length, u?.em || "", promessaDe(cs), u?.nota || ""]; }), { vazio: "Nenhuma parcela em aberto." }),
+    aba("Contas a receber", [{ t: "Vencimento", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }, { t: "Dias para vencer", type: "int" }, { t: "Cobranças", type: "int" }, { t: "Última cobrança", type: "date" }, { t: "Prometeu pagar em", type: "date" }, { t: "Última anotação", w: 40 }], D.emAberto.map((p) => { const cs = cobDe(p), u = cs[cs.length - 1]; return [p.vencimento, p.cliente || "", fmtTel(p.telefone), p.descricao || "", osDe(p), Number(p.valor) || 0, parcSt(p) === "Pendente" ? "A receber" : parcSt(p), p.vencimento ? diffDays(p.vencimento) : "", cs.length, u?.em || "", promessaDe(cs), u?.nota || ""]; }), { vazio: "Nenhuma parcela em aberto." }),
     aba("Histórico", [{ t: "Data", type: "date" }, { t: "Tipo", w: 20 }, { t: "Cliente", w: 22 }, { t: "OS / parcela", w: 22 }, { t: "Descrição", w: 50 }, { t: "Detalhes", w: 46 }, { t: "Registrado por" }],
       [...D.ordens.map((o) => [o, o.numero || ""]), ...D.pags.filter((p) => !p.ordem_id).map((p) => [p, p.descricao || ""])].flatMap(([r, ref]) => histLista(r).map((c) => [c.em, c.tipo || "Outros", r.cliente || "", ref, c.nota || "", histDetalhes(c).join(" · "), c.por || ""])).sort((a, b) => (b[0] || "").localeCompare(a[0] || "")), { totais: false, vazio: "Nada registrado no histórico." }),
     aba("Contas a pagar", [{ t: "Vencimento", type: "date" }, { t: "Pago em", type: "date" }, { t: "Descrição", w: 30 }, { t: "Categoria", w: 22 }, { t: "Fornecedor", w: 18 }, { t: "Tipo de despesa", w: 16 }, { t: "Repetir" }, { t: "Forma", w: 18 }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }],
@@ -2661,7 +2665,7 @@ PAGES.clientes = () => {
     <div class="toolbar">${searchBox("clientes", "Buscar nome, telefone ou curso…")}</div>
     ${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Cliente</th><th>Curso / instituição</th><th>Ordens</th><th>Último serviço</th><th class="r">Contratado</th><th class="r">Em aberto</th><th class="r">Ações</th></tr></thead>
     <tbody>${list.map((e) => `<tr data-act="cliente" data-v="${esc(e.nome)}">
-      <td><div class="cell-main"><b>${esc(e.nome)}</b><span>${esc(e.telefone || "")}</span></div></td>
+      <td><div class="cell-main"><b>${esc(e.nome)}</b><span>${esc(fmtTel(e.telefone))}</span></div></td>
       <td>${esc(e.instituicao || "—")}</td>
       <td>${e.ordens.length}${e.abertas ? ` <span class="muted small">(${e.abertas} em aberto)</span>` : ""}</td>
       <td>${esc(e.ult?.servico || "—")}</td>
@@ -2675,7 +2679,7 @@ function clienteModal(nome) {
   if (!e) return;
   openModal(`<div class="modal-head"><h3>${esc(e.nome)}</h3><button class="icon-btn" data-act="close-modal">${ic("x")}</button></div>
     <div class="modal-body">
-      <p class="muted">${esc(e.telefone || "")}${e.instituicao ? " · " + esc(e.instituicao) : ""}</p>
+      <p class="muted">${esc(fmtTel(e.telefone))}${e.instituicao ? " · " + esc(e.instituicao) : ""}</p>
       <h4 class="sec-t">Ordens de serviço</h4>
       <table class="tbl">${e.ordens.map((o) => { const pg = pagOS(o); return `<tr data-act="edit-os" data-id="${o.id}"><td class="mono">${esc(o.numero || "")}</td><td>${esc(o.servico)}</td><td>${pill(o.status, "os")}</td><td>${fasePill(pg.fase)}</td><td class="r"><b>${money(pg.total)}</b></td></tr>`; }).join("")}</table>
       ${e.contato && (e.contato.historico || []).length ? `<h4 class="sec-t">Últimas interações</h4>${e.contato.historico.slice(0, 4).map((h) => `<div class="hist-item"><i></i><div><b>${fmtDateTime(h.data)}</b> · ${esc(h.por || "")}<p>${esc(h.nota)}</p></div></div>`).join("")}` : ""}
@@ -3201,7 +3205,7 @@ function pagModal(p = {}) {
     if (!o) return;
     const pg = pagOS(o);
     form.elements.cliente.value = o.cliente || "";
-    form.elements.telefone.value = o.telefone || "";
+    form.elements.telefone.value = fmtTel(o.telefone);
     form.elements.descricao.value = `${o.numero} · ${pg.pago ? "pagamento" : "entrada"}`;
     form.elements.valor.value = pg.falta || "";
   });
@@ -3445,6 +3449,22 @@ const CHG = {
   "os-status": (d, el) => mudarEtapa(d.id, el.value),
 };
 
+// campos de telefone: formata enquanto digita (apagar não reformata, para não travar o cursor)
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.name !== "telefone" || el.tagName !== "INPUT" || (e.inputType || "").startsWith("delete")) return;
+  const m = maskTel(el.value);
+  if (m && m !== el.value) el.value = m;
+});
+// ao copiar, telefone formatado vira só os números: (93) 91725-6440 → 93917256440
+document.addEventListener("copy", (e) => {
+  const el = document.activeElement;
+  const txt = el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && typeof el.selectionStart === "number" ? el.value.slice(el.selectionStart, el.selectionEnd) : String(window.getSelection() || "");
+  const limpo = txt.replace(/\(\d{2}\)\s?\d{4,5}-\d{4}/g, (t) => t.replace(/\D/g, ""));
+  if (!txt || limpo === txt) return;
+  e.clipboardData.setData("text/plain", limpo);
+  e.preventDefault();
+});
 document.addEventListener("click", (e) => {
   if (S.kOpen && !e.target.closest(".ksort-wrap")) { S.kOpen = null; render(); }
   const el = e.target.closest("[data-act]");
