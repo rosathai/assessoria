@@ -934,9 +934,15 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .cob-item { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: start; padding: 8px 10px; background: #f7f6fc; border-radius: 9px; font-size: 13px; }
 .cob-dt { font-weight: 600; color: #4c2fb0; }
 .cob-main { display: flex; flex-direction: column; gap: 3px; white-space: pre-wrap; }
-.cob-pr { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: #8a5a00; }
+.cob-pr { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: #3b3f52; flex-wrap: wrap; }
+.cob-pr.cob { color: #8a5a00; }
 .cob-pr.late { color: #c62828; }
 .cell-main .cm-txt { display: block; color: inherit; font-size: inherit; }
 .cell-main .cob-res, .fi-main .cob-res { display: block; line-height: 1.4; min-width: 190px; }
 .cob-res .ic { vertical-align: -2px; margin-right: 3px; }
 .cob-res b, .cell-main .cob-res b { display: inline; font-weight: 600; }
+
+.field[hidden] { display: none !important; }
+.cob-dt { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.cob-dt .pill { font-weight: 600; }
+.cob-item { grid-template-columns: 130px 1fr auto; }
