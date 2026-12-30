@@ -953,3 +953,15 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .tbl td.orc-acts { white-space: normal; min-width: 210px; }
 .tbl td.orc-acts > * { margin: 2px 0; }
 @media (max-width: 1600px) { .tbl td.os-acts { white-space: normal; width: 84px; min-width: 84px; } }
+
+/* Tráfego pago: resultado por post e análise */
+.grid-form .form-sec { grid-column: 1 / -1; margin: 6px 0 -4px; }
+.grid-form .form-sec small { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.d-blk { display: block; }
+.traf-run { display: block; width: fit-content; margin-top: 3px; font-size: 11px; font-weight: 600; color: #b54708; background: #fef4e6; border-radius: 6px; padding: 1px 6px; }
+.traf-best { display: inline-block; font-size: 10.5px; font-weight: 600; color: var(--green); background: #e8f7ee; border-radius: 6px; padding: 1px 6px; vertical-align: 1px; }
+.tbl tfoot td { padding: 10px; border-top: 2px solid var(--border); background: var(--bg); }
+.traf-ins { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 8px; }
+.traf-ins li { font-size: 13px; line-height: 1.45; padding: 8px 10px 8px 12px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--border); }
+.traf-ins li.ok { border-left-color: var(--green); }
+.traf-ins li.late { border-left-color: #f79009; }

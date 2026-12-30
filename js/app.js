@@ -154,6 +154,7 @@ const closeModal = () => ($("#modal-root").innerHTML = "");
 const CHECK_OS = [["trello", "Cadastrado no Trello"], ["pasta", "Abertura de pasta"], ["cronograma", "Cadastrado no cronograma"], ["prazo_aluno", "Prazo de entrega enviado ao aluno"]];
 const checkFeitos = (o) => CHECK_OS.filter(([k]) => (o.checklist || {})[k]).length;
 function field(f, v) {
+  if (f.type === "sec") return `<h4 class="sec-t form-sec">${f.label}${f.hint ? ` <small>${f.hint}</small>` : ""}</h4>`;
   const val = f.name === "telefone" ? fmtTel(v ?? f.default ?? "") : v ?? f.default ?? "";
   let input;
   if (f.type === "checklist") {
@@ -2242,8 +2243,8 @@ function montarPlanilhaFinanceiro() {
     aba("Fixas x variáveis", [{ t: "Tipo de despesa", w: 22 }, { t: "Grupo", w: 30 }, { t: "Pago", type: "money", soma: 1 }, { t: "A pagar", type: "money", soma: 1 }, { t: "Total", type: "money", soma: 1 }, { t: "% das despesas", w: 16 }],
       (() => { const tt = D.fixTot + D.varTot; const rows = []; const add = (tipo, lista, chave) => { const m = new Map(); lista.forEach((d) => { const k = chave(d) || "Outros"; const x = m.get(k) || [0, 0]; x[d.pago_em ? 0 : 1] += Number(d.valor) || 0; m.set(k, x); }); [...m].sort((a, b) => (b[1][0] + b[1][1]) - (a[1][0] + a[1][1])).forEach(([k, [pg, ab]]) => rows.push([tipo, k, pg, ab, pg + ab, tt ? `${Math.round(((pg + ab) / tt) * 100)}%` : ""])); };
         add("Fixa (contas a pagar)", [...D.fixPagas, ...D.fixAbertas], (d) => d.categoria); add("Variável (tráfego pago)", [...D.varPagas, ...D.varAbertas], (d) => d.plataforma); return rows; })(), { vazio: "Nenhuma despesa no período." }),
-    aba("Tráfego pago", [{ t: "Início", type: "date" }, { t: "Fim", type: "date" }, { t: "Campanha / post", w: 30 }, { t: "Plataforma", w: 26 }, { t: "Perfil", w: 18 }, { t: "Investido", type: "money", soma: 1 }, { t: "Alcance", type: "int", soma: 1 }, { t: "Mensagens", type: "int", soma: 1 }, { t: "Clientes", type: "int", soma: 1 }, { t: "Vendido", type: "money", soma: 1 }, { t: "Custo por mensagem", type: "money" }, { t: "Link do post", w: 30 }],
-      D.trafego.map((d) => [d.inicio || "", d.fim || "", d.descricao || "", d.plataforma || "", d.perfil || "", Number(d.valor) || 0, d.alcance, d.mensagens, d.clientes, Number(d.vendas) || 0, Number(d.mensagens) ? Math.round((d.valor / d.mensagens) * 100) / 100 : "", d.link_post || ""])),
+    aba("Tráfego pago", [{ t: "Início", type: "date" }, { t: "Fim", type: "date" }, { t: "Campanha / post", w: 30 }, { t: "Plataforma", w: 26 }, { t: "Perfil", w: 18 }, { t: "Gasto", type: "money", soma: 1 }, { t: "Alcance", type: "int", soma: 1 }, ...TRAF_RES.map(([, n]) => ({ t: n, type: "int", soma: 1 })), { t: "Vendido", type: "money", soma: 1 }, { t: "Resultado principal", w: 24 }, { t: "Custo por resultado", type: "money" }, { t: "Custo por seguidor", type: "money" }, { t: "Custo por mil alcançados", type: "money" }, { t: "Link do post", w: 30 }],
+      D.trafego.map((d) => { const r = resTraf(d), c2 = (v) => (v == null ? "" : Math.round(v * 100) / 100); return [d.inicio || "", d.fim || "", d.descricao || "", d.plataforma || "", d.perfil || "", Number(d.valor) || 0, d.alcance, ...TRAF_RES.map(([k]) => d[k]), Number(d.vendas) || 0, r ? r.txt : "", c2(r?.custo), nTraf(d, "seguidores") ? c2(d.valor / d.seguidores) : "", c2(cpmTraf(d)), d.link_post || ""]; })),
     aba("Todos os pedidos", colsOS, D.ordens.slice().sort((a, b) => numOS(a) - numOS(b)).map(linhaOS)),
     aba("Todas as parcelas", [{ t: "Vencimento", type: "date" }, { t: "Pago em", type: "date" }, { t: "Cliente", w: 22 }, { t: "Descrição", w: 32 }, { t: "OS" }, { t: "Forma", w: 18 }, { t: "Valor", type: "money", soma: 1 }, { t: "Situação", type: "status" }],
       D.pags.slice().sort((a, b) => (a.vencimento || "").localeCompare(b.vencimento || "")).map((p) => [p.vencimento, p.pago_em || "", p.cliente || "", p.descricao || "", osDe(p), p.forma || "", Number(p.valor) || 0, parcSt(p) === "Pendente" ? "A receber" : parcSt(p)])),
@@ -2438,29 +2439,51 @@ function despModal(d = {}) {
     onDelete: novo ? null : () => DB.remove("despesas", d.id),
   });
 }
+// resultados possíveis de um post/anúncio: [campo, nome, singular, plural]
+const TRAF_RES = [
+  ["seguidores", "Novos seguidores", "seguidor", "seguidores"],
+  ["visitas", "Visitas ao perfil", "visita ao perfil", "visitas ao perfil"],
+  ["cliques", "Cliques no link", "clique no link", "cliques no link"],
+  ["visitas_site", "Visitas ao site", "visita ao site", "visitas ao site"],
+  ["mensagens", "Conversas / mensagens", "conversa", "conversas"],
+  ["clientes", "Clientes fechados", "cliente", "clientes"],
+];
+const nTraf = (d, k) => Number(d?.[k]) || 0;
+// resultado principal: o objetivo escolhido; sem objetivo, o primeiro resultado preenchido
+const resTraf = (d) => {
+  const def = TRAF_RES.find(([k]) => k === d.objetivo) || TRAF_RES.find(([k]) => nTraf(d, k)) || null;
+  if (!def) return null;
+  const n = nTraf(d, def[0]);
+  return { k: def[0], nome: def[1], n, txt: `${n} ${n === 1 ? def[2] : def[3]}`, custo: n ? (Number(d.valor) || 0) / n : null, un: def[2] };
+};
+const outrosRes = (d, k) => TRAF_RES.filter(([x]) => x !== k && nTraf(d, x)).map(([x, , s1, s2]) => `${nTraf(d, x)} ${nTraf(d, x) === 1 ? s1 : s2}`).join(" · ");
+const cpmTraf = (d) => (nTraf(d, "alcance") ? ((Number(d.valor) || 0) / nTraf(d, "alcance")) * 1000 : null);
+const trafRodando = (d) => !d.fim || d.fim >= todayISO();
 function trafModal(d = {}) {
   const novo = !d.id;
   formModal({
     title: novo ? "Novo investimento em tráfego" : "Editar investimento em tráfego",
     fields: [
-      { name: "descricao", label: "Campanha / post", required: true, full: true, ph: "Ex.: Turbinar post – vagas TCC março" },
+      { name: "descricao", label: "Campanha / post", required: true, full: true, ph: "Ex.: Reel Assunto ou tema?" },
       { name: "plataforma", label: "Onde", type: "select", options: PLATAFORMAS },
       { name: "perfil", label: "Perfil / página", ph: "Ex.: Instagram TCC.360", list: "dl-perfis" },
       { name: "inicio", label: "Início", type: "date", required: true },
-      { name: "fim", label: "Fim", type: "date" },
-      { name: "valor", label: "Valor investido (R$)", type: "number", required: true },
+      { name: "fim", label: "Fim (vazio = ainda rodando)", type: "date" },
+      { name: "valor", label: "Valor gasto (R$)", type: "number", required: true },
       { name: "forma", label: "Forma de pagamento", type: "select", options: FORMAS },
       { name: "link_post", label: "Link do post (opcional)", full: true, ph: "https://instagram.com/p/…" },
-      { name: "alcance", label: "Alcance / pessoas", type: "number", ph: "Opcional" },
-      { name: "mensagens", label: "Mensagens recebidas", type: "number", ph: "Contatos que chamaram" },
-      { name: "clientes", label: "Clientes fechados", type: "number" },
+      { type: "sec", label: "Resultados do anúncio", hint: "copie do Instagram/Meta; deixe em branco o que não se aplica" },
+      { name: "objetivo", label: "Resultado principal (objetivo)", type: "select", options: [["", "Automático"], ...TRAF_RES.map(([k, n]) => [k, n])] },
+      { name: "alcance", label: "Alcance (pessoas)", type: "number" },
+      ...TRAF_RES.map(([k, n]) => ({ name: k, label: n, type: "number" })),
       { name: "vendas", label: "Valor vendido com eles (R$)", type: "number" },
+      { type: "sec", label: "Pagamento" },
       { name: "pago_em", label: "Pago em (vazio = ainda vai pagar)", type: "date" },
       { name: "obs", label: "Observação", type: "textarea", full: true, rows: 2 },
     ],
     data: novo ? { plataforma: PLATAFORMAS[0], forma: "Cartão de crédito", inicio: todayISO(), pago_em: todayISO(), ...d } : d,
     extra: `<datalist id="dl-perfis">${[...new Set(T("despesas").map((x) => x.perfil).filter(Boolean).concat(["Instagram TA", "Instagram TCC.360"]))].map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
-      <p class="muted small">Atualize mensagens e clientes ao fim da campanha para ver o custo por contato e o retorno.</p>`,
+      <p class="muted small">Atualize os resultados ao fim da campanha: o sistema calcula o custo por resultado, por seguidor e por mil pessoas alcançadas.</p>`,
     onSave: async (x) => DB.save("despesas", { ...x, categoria: "Tráfego pago", vencimento: x.fim || x.inicio, recorrencia: "Não repete" }),
     onDelete: novo ? null : () => DB.remove("despesas", d.id),
   });
@@ -2559,13 +2582,33 @@ PAGES.trafego = () => {
   const per = periodoFin();
   const camps = T("despesas").filter(ehTrafego).filter((d) => per.dentro(dataTraf(d))).sort((a, b) => dataTraf(b).localeCompare(dataTraf(a)));
   const inv = sum(camps, (d) => d.valor);
-  const msgs = sum(camps, (d) => d.mensagens);
-  const cli = sum(camps, (d) => d.clientes);
-  const vendas = sum(camps, (d) => d.vendas);
-  const porPlat = PLATAFORMAS.map((p) => [p, sum(camps.filter((d) => (d.plataforma || "Outro") === p), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  const tot = (k) => sum(camps, (d) => nTraf(d, k));
+  const alc = tot("alcance"), seg = tot("seguidores"), msgs = tot("mensagens"), cli = tot("clientes"), vendas = sum(camps, (d) => d.vendas);
+  const invCom = (k) => sum(camps.filter((d) => nTraf(d, k)), (d) => d.valor); // só o que foi gasto nos posts que mediram aquele resultado
   const div = (a, b) => (b ? money(a / b) : "—");
+  const porPlat = PLATAFORMAS.map((p) => [p, sum(camps.filter((d) => (d.plataforma || "Outro") === p), (d) => d.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  // ---- análise: o que compensou
+  const comSeg = camps.filter((d) => nTraf(d, "seguidores") && Number(d.valor)).map((d) => ({ d, c: d.valor / d.seguidores, porMil: nTraf(d, "alcance") ? (d.seguidores / d.alcance) * 1000 : null }));
+  const medSeg = seg ? invCom("seguidores") / seg : null;
+  const rankSeg = comSeg.slice().sort((a, b) => a.c - b.c);
+  const comCpm = camps.filter((d) => cpmTraf(d) !== null && Number(d.valor)).map((d) => ({ d, c: cpmTraf(d) })).sort((a, b) => a.c - b.c);
+  const conv = comSeg.filter((x) => x.porMil !== null).sort((a, b) => b.porMil - a.porMil);
+  const nomeP = (d) => `<b>${esc(d.descricao)}</b>`;
+  const pctDif = (a, b) => Math.round(Math.abs(1 - a / b) * 100);
+  const ins = [];
+  if (rankSeg.length) { const m = rankSeg[0]; ins.push(["ok", `Menor custo por seguidor: ${nomeP(m.d)}, ${money(m.c)} por seguidor${rankSeg.length > 1 && medSeg ? ` (${pctDif(m.c, medSeg)}% abaixo da média de ${money(medSeg)})` : ""}.`]); }
+  if (rankSeg.length > 1) { const p = rankSeg[rankSeg.length - 1]; ins.push(["late", `Mais caro por seguidor: ${nomeP(p.d)}, ${money(p.c)} por seguidor${medSeg && p.c > medSeg ? ` (${pctDif(p.c, medSeg)}% acima da média)` : ""}.`]); }
+  if (conv.length > 1) ins.push(["ok", `Quem mais transformou alcance em seguidor: ${nomeP(conv[0].d)}, ${conv[0].porMil.toFixed(1).replace(".", ",")} seguidores a cada mil pessoas alcançadas.`]);
+  if (comCpm.length > 1) ins.push(["", `Alcance mais barato: ${nomeP(comCpm[0].d)}, ${money(comCpm[0].c)} a cada mil pessoas. O mais caro foi ${nomeP(comCpm[comCpm.length - 1].d)} (${money(comCpm[comCpm.length - 1].c)}).`]);
+  const maior = camps.slice().sort((a, b) => (b.valor || 0) - (a.valor || 0))[0];
+  if (camps.length > 2 && maior && inv && maior.valor / inv >= 0.4) { const r = resTraf(maior); ins.push(["", `${nomeP(maior)} levou ${Math.round((maior.valor / inv) * 100)}% do investimento${r ? ` e trouxe ${r.txt} (${money(r.custo)} por ${r.un})` : ""}${medSeg && nTraf(maior, "seguidores") && maior.valor / maior.seguidores > medSeg ? ": gastar mais nele não baixou o custo por seguidor" : ""}.`]); }
+  if (seg && !msgs && !cli) ins.push(["late", "Os anúncios trouxeram seguidores, mas nenhuma conversa ou cliente foi registrado ainda. Anote as mensagens que chegarem por causa deles para medir o retorno em vendas."]);
+  else if (seg && msgs) ins.push(["", `Para cada conversa vieram ${Math.round(seg / msgs)} seguidores. Custo por conversa: ${div(invCom("mensagens"), msgs)}.`]);
+  const rodando = camps.filter(trafRodando).length;
+  if (rodando) ins.push(["", `${rodando} campanha${rodando > 1 ? "s ainda estão" : " ainda está"} rodando: os números podem mudar até o fim.`]);
+  const melhorId = rankSeg.length > 1 ? rankSeg[0].d.id : null;
   return `
-  <div class="page-head"><div><h2>Investimento em tráfego pago</h2><p>Posts turbinados e anúncios: quanto foi investido e quantos contatos e clientes vieram.</p></div>
+  <div class="page-head"><div><h2>Investimento em tráfego pago</h2><p>Posts turbinados e anúncios: quanto foi gasto, o que cada um trouxe e quanto custou cada resultado.</p></div>
     <button class="btn btn-primary" data-act="novo-traf">${ic("plus")}Novo investimento</button></div>
   <div class="card per-bar">
     ${sel("finPer", "Período", PERIODOS, S.f.finPer || "mes")}
@@ -2573,24 +2616,33 @@ PAGES.trafego = () => {
     <span class="muted small">${fmtDateFull(per.de)} a ${fmtDateFull(per.ate)}</span>
   </div>
   <section class="kpis">
-    ${kpi("up", "Investido", money(inv), "violet", `${camps.length} campanha(s)`)}
-    ${kpi("chat", "Mensagens recebidas", msgs, "teal", `custo por mensagem ${div(inv, msgs)}`)}
-    ${kpi("users", "Clientes fechados", cli, "green", `custo por cliente ${div(inv, cli)}`)}
-    ${kpi("money", "Vendido com tráfego", money(vendas), "amber", inv ? `retorno de ${(vendas / inv).toFixed(1).replace(".", ",")}x o investido` : "")}
+    ${kpi("up", "Investido", money(inv), "violet", `${camps.length} post(s) / campanha(s)`)}
+    ${kpi("users", "Pessoas alcançadas", alc.toLocaleString("pt-BR"), "teal", alc ? `${div(invCom("alcance") * 1000, alc)} a cada mil pessoas` : "preencha o alcance")}
+    ${kpi("thumb", "Novos seguidores", seg.toLocaleString("pt-BR"), "green", seg ? `custo por seguidor ${money(medSeg)}` : "preencha os seguidores")}
+    ${kpi("chat", "Conversas e clientes", `${msgs} · ${cli}`, "amber", `${msgs ? `${div(invCom("mensagens"), msgs)} por conversa` : "nenhuma conversa"}${vendas ? ` · vendido ${money(vendas)}` : ""}`)}
   </section>
-  <div class="orc-grid">
-    <div class="card">
-      ${camps.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Período</th><th>Campanha / post</th><th class="r">Investido</th><th class="r">Mensagens</th><th class="r">Clientes</th><th class="r">Custo/msg</th><th>Pagamento</th></tr></thead>
-      <tbody>${camps.map((d) => `<tr data-act="edit-desp" data-id="${d.id}">
-        <td class="nowrap">${fmtDate(d.inicio || d.vencimento)}${d.fim && d.fim !== d.inicio ? ` – ${fmtDate(d.fim)}` : ""}</td>
-        <td><div class="cell-main"><b>${esc(d.descricao)}</b><span>${esc([d.plataforma, d.perfil].filter(Boolean).join(" · "))}${d.link_post ? ` · <a href="${esc(d.link_post)}" target="_blank" rel="noopener" data-stop>ver post</a>` : ""}</span></div></td>
-        <td class="r"><b>${money(d.valor)}</b></td>
-        <td class="r">${d.mensagens || d.mensagens === 0 ? d.mensagens : '<span class="muted">—</span>'}</td>
-        <td class="r">${d.clientes || d.clientes === 0 ? d.clientes : '<span class="muted">—</span>'}</td>
-        <td class="r">${Number(d.mensagens) ? money(d.valor / d.mensagens) : '<span class="muted">—</span>'}</td>
-        <td>${d.pago_em ? despPill(d) : `<button class="btn btn-ghost sm ok" data-act="pagar-desp" data-id="${d.id}">${ic("check")}Pagar</button>`}</td>
-      </tr>`).join("")}</tbody></table></div>` : empty("Nenhum investimento em tráfego neste período.")}
-      <p class="muted small">Os valores entram também em Contas a pagar (categoria Tráfego pago) e no fluxo de caixa.</p>
+  <div class="card">
+    <div class="card-head"><h3>Resultado por post</h3><span class="muted small">Custo por resultado = gasto ÷ resultado principal</span></div>
+    ${camps.length ? `<div class="table-wrap"><table class="tbl traf-tbl"><thead><tr><th>Início</th><th>Post</th><th class="r">Gasto</th><th class="r">Alcance</th><th>Resultado do anúncio</th><th class="r">Custo por resultado</th><th class="r">Custo/seguidor</th><th class="r">Custo/mil alcançados</th><th>Pagamento</th></tr></thead>
+    <tbody>${camps.map((d) => { const r = resTraf(d), o = outrosRes(d, r?.k), cpm = cpmTraf(d); return `<tr data-act="edit-desp" data-id="${d.id}">
+      <td class="nowrap">${fmtDate(d.inicio || d.vencimento)}${d.fim && d.fim !== d.inicio ? `<span class="muted small d-blk">até ${fmtDate(d.fim)}</span>` : ""}${trafRodando(d) ? '<span class="traf-run d-blk">rodando</span>' : ""}</td>
+      <td><div class="cell-main"><b>${esc(d.descricao)}${d.id === melhorId ? ' <span class="traf-best">melhor custo</span>' : ""}</b><span>${esc([d.plataforma, d.perfil].filter(Boolean).join(" · "))}${d.link_post ? ` · <a href="${esc(d.link_post)}" target="_blank" rel="noopener" data-stop>ver post</a>` : ""}</span></div></td>
+      <td class="r nowrap"><b>${money(d.valor)}</b></td>
+      <td class="r">${nTraf(d, "alcance") ? nTraf(d, "alcance").toLocaleString("pt-BR") : '<span class="muted">—</span>'}</td>
+      <td>${r ? `<div class="cell-main"><b>${r.txt}</b><span>${o || ""}</span></div>` : '<span class="muted small">preencha os resultados</span>'}</td>
+      <td class="r nowrap">${r?.custo != null ? `<b>${money(r.custo)}</b><span class="muted small d-blk">por ${r.un}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="r nowrap">${nTraf(d, "seguidores") ? money(d.valor / d.seguidores) : '<span class="muted">—</span>'}</td>
+      <td class="r nowrap">${cpm != null ? money(cpm) : '<span class="muted">—</span>'}</td>
+      <td>${d.pago_em ? despPill(d) : `<button class="btn btn-ghost sm ok" data-act="pagar-desp" data-id="${d.id}">${ic("check")}Pagar</button>`}</td>
+    </tr>`; }).join("")}</tbody>
+    <tfoot><tr><td colspan="2"><b>Total</b></td><td class="r nowrap"><b>${money(inv)}</b></td><td class="r"><b>${alc.toLocaleString("pt-BR")}</b></td><td><span class="muted small">${TRAF_RES.filter(([k]) => tot(k)).map(([k, , s1, s2]) => `${tot(k)} ${tot(k) === 1 ? s1 : s2}`).join(" · ")}</span></td><td></td><td class="r nowrap"><b>${medSeg ? money(medSeg) : "—"}</b></td><td class="r nowrap"><b>${alc ? div(invCom("alcance") * 1000, alc) : "—"}</b></td><td></td></tr></tfoot></table></div>` : empty("Nenhum investimento em tráfego neste período.")}
+    <p class="muted small">Os valores entram também em Contas a pagar (categoria Tráfego pago, despesa variável) e no fluxo de caixa. Custo por mil alcançados = quanto custou mostrar o post para mil pessoas.</p>
+  </div>
+  <div class="fin-grid">
+    <div class="card"><div class="card-head"><h3>O que compensou</h3><span class="muted small">análise automática do período</span></div>
+      ${ins.length ? `<ul class="traf-ins">${ins.map(([c, t]) => `<li class="${c}">${t}</li>`).join("")}</ul>` : '<p class="muted small">Preencha alcance e resultados dos posts para ver a análise.</p>'}
+      ${rankSeg.length > 1 ? `<h4 class="af-tit">Custo por seguidor (do mais barato ao mais caro)</h4>${barrasLista(rankSeg.map((x) => [x.d.descricao, x.c, money(x.c)]), "g")}` : ""}
+      ${conv.length > 1 ? `<h4 class="af-tit">Seguidores a cada mil pessoas alcançadas</h4>${barrasLista(conv.map((x) => [x.d.descricao, x.porMil, x.porMil.toFixed(1).replace(".", ",")]), "v")}` : ""}
     </div>
     <div class="card"><div class="card-head"><h3>Por plataforma</h3></div>
       ${porPlat.length ? barrasLista(porPlat, "v") : '<p class="muted small">Sem dados no período.</p>'}
