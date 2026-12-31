@@ -965,3 +965,11 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .traf-ins li { font-size: 13px; line-height: 1.45; padding: 8px 10px 8px 12px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--border); }
 .traf-ins li.ok { border-left-color: var(--green); }
 .traf-ins li.late { border-left-color: #f79009; }
+.pg-tipo { display: flex; gap: 8px; flex-wrap: wrap; }
+.pg-tipo .chip { padding: 7px 14px; font-size: 13px; }
+.pg-tipo .chip input { display: none; }
+.pg-tipo .chip.on, .toolbar .chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.toolbar .chip { display: inline-flex; align-items: center; gap: 5px; }
+.cell-main .nm-full, .cell-main .nm-pend { display: block; color: var(--text); font-size: 12.5px; }
+.pill.sm { font-size: 11px; padding: 1px 7px; }
+.grid-form > div.full { grid-column: 1 / -1; }

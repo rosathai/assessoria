@@ -154,6 +154,7 @@ const closeModal = () => ($("#modal-root").innerHTML = "");
 const CHECK_OS = [["trello", "Cadastrado no Trello"], ["pasta", "Abertura de pasta"], ["cronograma", "Cadastrado no cronograma"], ["prazo_aluno", "Prazo de entrega enviado ao aluno"]];
 const checkFeitos = (o) => CHECK_OS.filter(([k]) => (o.checklist || {})[k]).length;
 function field(f, v) {
+  if (f.type === "html") return `<div class="full">${f.html}</div>`;
   if (f.type === "sec") return `<h4 class="sec-t form-sec">${f.label}${f.hint ? ` <small>${f.hint}</small>` : ""}</h4>`;
   const val = f.name === "telefone" ? fmtTel(v ?? f.default ?? "") : v ?? f.default ?? "";
   let input;
@@ -207,8 +208,10 @@ const F = {
   contato: () => [
     { name: "data_cadastro", label: "Data de cadastro", type: "date" },
     { name: "situacao", label: "Status do cliente", type: "select", options: SITUACOES },
-    { name: "nome", label: "Nome", required: true },
+    { name: "nome", label: "Nome (como chamamos)", required: true },
     { name: "telefone", label: "Telefone (WhatsApp)", ph: "(11) 91234-5678" },
+    { name: "nome_completo", label: "Nome completo do aluno", ph: "Preenchido ao fechar o serviço" },
+    { name: "pagador", label: "Quem paga", ph: "Ex.: Maria Souza (mãe)" },
     { name: "curso", label: "Curso", ph: "Ex.: Enfermagem" },
     { name: "instituicao", label: "Instituição", ph: "Ex.: UNIP" },
   ],
@@ -216,6 +219,8 @@ const F = {
     { name: "numero", label: "Nº da OS" },
     { name: "cliente", label: "Cliente", required: true, list: "dl-clientes" },
     { name: "telefone", label: "WhatsApp" },
+    { name: "nome_completo", label: "Nome completo do aluno" },
+    { name: "pagador", label: "Quem paga" },
     { name: "servico", label: "Serviço", required: true, list: "dl-servicos" },
     { name: "responsavel", label: "Responsável", type: "select", options: C.EQUIPE },
     { name: "data_fechamento", label: "Data de fechamento", type: "date" },
@@ -2229,8 +2234,8 @@ function montarPlanilhaFinanceiro() {
   else { dash.row(55, 22); dash.set(55, 1, "Nenhuma conta atrasada ou vencendo nos próximos 7 dias.", XS.text); for (let c = 2; c <= 15; c++) dash.set(55, c, "", XS.text); dash.merge(55, 1, 55, 15); }
   // ---- abas de dados (todas com filtro no cabeçalho)
   const aba = (nome, cols, rows, opts = {}) => { const f = xFolha(nome); f.congelar = 1; xTabela(f, 1, 0, cols, rows, opts); return f; };
-  const colsOS = [{ t: "OS" }, { t: "Fechamento", type: "date" }, { t: "Cliente", w: 22 }, { t: "WhatsApp", w: 15 }, { t: "Serviço", w: 28 }, { t: "Responsável" }, { t: "Etapa", w: 22 }, { t: "Valor total", type: "money", soma: 1 }, { t: "Recebido", type: "money", soma: 1 }, { t: "Falta", type: "money", soma: 1 }, { t: "Fase do pagamento", type: "status", w: 20 }];
-  const linhaOS = (o) => { const pg = pagOS(o); return [o.numero || "", fechamentoOS(o), o.cliente || "", fmtTel(o.telefone), o.servico || "", o.responsavel || "", o.status || "", pg.total, pg.pago, pg.falta, pg.fase]; };
+  const colsOS = [{ t: "OS" }, { t: "Fechamento", type: "date" }, { t: "Cliente", w: 22 }, { t: "Nome completo", w: 30 }, { t: "Quem pagou", w: 24 }, { t: "WhatsApp", w: 15 }, { t: "Serviço", w: 28 }, { t: "Responsável" }, { t: "Etapa", w: 22 }, { t: "Valor total", type: "money", soma: 1 }, { t: "Recebido", type: "money", soma: 1 }, { t: "Falta", type: "money", soma: 1 }, { t: "Fase do pagamento", type: "status", w: 20 }];
+  const linhaOS = (o) => { const pg = pagOS(o); return [o.numero || "", fechamentoOS(o), o.cliente || "", nomeCompletoOS(o), pagadorOS(o), fmtTel(o.telefone), o.servico || "", o.responsavel || "", o.status || "", pg.total, pg.pago, pg.falta, pg.fase]; };
   const folhas = [
     dash,
     aba("Pedidos fechados", colsOS, D.fechados.map(linhaOS)),
@@ -2690,12 +2695,15 @@ PAGES.fluxo = () => {
 };
 
 /* ----- Cadastros: clientes ----- */
+const contatoDoNome = (n) => { const k = String(n || "").trim().toLowerCase(); return T("contatos").find((c) => String(c.nome || "").trim().toLowerCase() === k); };
+const nomeCompletoOS = (o) => o.nome_completo || contatoDoNome(o.cliente)?.nome_completo || "";
+const pagadorOS = (o) => o.pagador || contatoDoNome(o.cliente)?.pagador || "";
 function clientesBase() {
   const map = new Map();
   const k = (n) => String(n || "").trim().toLowerCase();
-  const up = (nome) => { const key = k(nome); if (!key) return null; if (!map.has(key)) map.set(key, { nome: String(nome).trim(), telefone: "", instituicao: "", contato: null, ordens: [], pags: [] }); return map.get(key); };
-  T("contatos").forEach((c) => { const e = up(c.nome); if (e) { e.contato = c; e.telefone ||= c.telefone; e.instituicao ||= c.instituicao; } });
-  T("ordens").forEach((o) => { const e = up(o.cliente); if (e) { e.ordens.push(o); e.telefone ||= o.telefone; e.instituicao ||= o.instituicao; } });
+  const up = (nome) => { const key = k(nome); if (!key) return null; if (!map.has(key)) map.set(key, { nome: String(nome).trim(), telefone: "", instituicao: "", nome_completo: "", pagador: "", contato: null, ordens: [], pags: [] }); return map.get(key); };
+  T("contatos").forEach((c) => { const e = up(c.nome); if (e) { e.contato = c; e.telefone ||= c.telefone; e.instituicao ||= c.instituicao; e.nome_completo ||= c.nome_completo || ""; e.pagador ||= c.pagador || ""; } });
+  T("ordens").forEach((o) => { const e = up(o.cliente); if (e) { e.ordens.push(o); e.telefone ||= o.telefone; e.instituicao ||= o.instituicao; e.nome_completo ||= o.nome_completo || ""; e.pagador ||= o.pagador || ""; } });
   T("pagamentos").forEach((p) => { const e = up(p.cliente); if (e) e.pags.push(p); });
   return [...map.values()].filter((e) => e.ordens.length);
 }
@@ -2706,7 +2714,9 @@ PAGES.clientes = () => {
     const ult = e.ordens.slice().sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))[0];
     return { ...e, total, pago, aberto: Math.max(0, total - pago), abertas: e.ordens.filter((o) => o.status !== "Finalizado").length, ult };
   });
-  const list = todos.filter((e) => match(e, "clientes", ["nome", "telefone", "instituicao"])).sort((a, b) => b.total - a.total);
+  const pend = todos.filter((e) => !e.nome_completo);
+  const soPend = S.cliPend && pend.length;
+  const list = todos.filter((e) => (!soPend || !e.nome_completo) && match(e, "clientes", ["nome", "nome_completo", "pagador", "telefone", "instituicao"])).sort((a, b) => b.total - a.total);
   return `
   <div class="page-head"><div><h2>Clientes</h2><p>Quem já contratou: ordens, valores e o que falta receber. Contatos que ainda não fecharam ficam em Leads e contatos.</p></div></div>
   <section class="kpis">
@@ -2716,10 +2726,10 @@ PAGES.clientes = () => {
     ${kpi("clock", "Em aberto", money(sum(todos, (e) => e.aberto)), "amber")}
   </section>
   <div class="card">
-    <div class="toolbar">${searchBox("clientes", "Buscar nome, telefone ou curso…")}</div>
+    <div class="toolbar">${searchBox("clientes", "Buscar nome, nome completo, telefone ou curso…")}${pend.length ? `<button class="chip ${soPend ? "on" : ""}" data-act="cli-pend">${ic("alert", "sm")}Nome completo pendente (${pend.length})</button>` : ""}</div>
     ${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Cliente</th><th>Curso / instituição</th><th>Ordens</th><th>Último serviço</th><th class="r">Contratado</th><th class="r">Em aberto</th><th class="r">Ações</th></tr></thead>
     <tbody>${list.map((e) => `<tr data-act="cliente" data-v="${esc(e.nome)}">
-      <td><div class="cell-main"><b>${esc(e.nome)}</b><span>${esc(fmtTel(e.telefone))}</span></div></td>
+      <td><div class="cell-main"><b>${esc(e.nome)}</b>${e.nome_completo ? `<span class="nm-full">${esc(e.nome_completo)}</span>` : '<span class="nm-pend"><em class="pill pill-amber sm">Nome completo pendente</em></span>'}<span>${esc(fmtTel(e.telefone))}${e.pagador ? ` · ${e.pagador === PROPRIO ? "pago pelo próprio aluno" : "pago por " + esc(e.pagador)}` : ""}</span></div></td>
       <td>${esc(e.instituicao || "—")}</td>
       <td>${e.ordens.length}${e.abertas ? ` <span class="muted small">(${e.abertas} em aberto)</span>` : ""}</td>
       <td>${esc(e.ult?.servico || "—")}</td>
@@ -2733,6 +2743,7 @@ function clienteModal(nome) {
   if (!e) return;
   openModal(`<div class="modal-head"><h3>${esc(e.nome)}</h3><button class="icon-btn" data-act="close-modal">${ic("x")}</button></div>
     <div class="modal-body">
+      <p>${e.nome_completo ? `Nome completo: <b>${esc(e.nome_completo)}</b>` : '<span class="pill pill-amber">Nome completo pendente</span>'}${e.pagador ? ` · Quem paga: <b>${esc(e.pagador)}</b>` : ""}</p>
       <p class="muted">${esc(fmtTel(e.telefone))}${e.instituicao ? " · " + esc(e.instituicao) : ""}</p>
       <h4 class="sec-t">Ordens de serviço</h4>
       <table class="tbl">${e.ordens.map((o) => { const pg = pagOS(o); return `<tr data-act="edit-os" data-id="${o.id}"><td class="mono">${esc(o.numero || "")}</td><td>${esc(o.servico)}</td><td>${pill(o.status, "os")}</td><td>${fasePill(pg.fase)}</td><td class="r"><b>${money(pg.total)}</b></td></tr>`; }).join("")}</table>
@@ -3192,22 +3203,48 @@ async function aprovar(id) {
   const parcelas = meio
     ? [{ valor: ent, vencimento: todayISO(), d: "entrada (50%)" }, { valor: Math.round((total - ent) * 100) / 100, vencimento: o.prazo_entrega || addDays(todayISO(), 30), d: "saldo na entrega (50%)" }]
     : [{ valor: total, vencimento: todayISO(), d: o.condicao === "avista" ? "pagamento à vista" : "pagamento" }];
-  if (!confirm(`Marcar ${o.numero} como ACEITO — de ${o.cliente} (${money(total)})?\n\nVai criar a demanda na Produção e ${parcelas.length === 2 ? `2 parcelas de ${money(ent)} (entrada e entrega)` : `1 lançamento de ${money(total)}`} no Financeiro.`)) return;
+  const c0 = T("contatos").find((x) => x.id === o.contato_id || x.nome === o.cliente);
+  formModal({
+    title: `Aceitar ${esc(o.numero)} e criar O.S.`,
+    saveLabel: "Confirmar e criar O.S.",
+    data: { pagador: c0?.pagador === PROPRIO ? "" : c0?.pagador || "", nome_completo: c0?.nome_completo || "" },
+    fields: [
+      { type: "html", html: `<div class="pay-note ok">${ic("check")}<span><b>${esc(o.cliente)}</b> · ${money(total)}<br>Vai criar a demanda na Produção e ${parcelas.length === 2 ? `2 parcelas de ${money(ent)} (entrada e entrega)` : `1 lançamento de ${money(total)}`} no Financeiro.</span></div>` },
+      { type: "sec", label: "Confirme os nomes", hint: "o nome curto continua o mesmo no sistema" },
+      { name: "nome_completo", label: "Quem é o cliente (nome completo do aluno)", full: true, ph: "Ex.: Ana Paula Ferreira Souza" },
+      { type: "html", html: `<div class="field"><span>Quem pagou</span><div class="pg-tipo">${[PROPRIO, "Outra pessoa"].map((t, i) => `<label class="chip ${(c0?.pagador && c0.pagador !== PROPRIO ? i === 1 : i === 0) ? "on" : ""}"><input type="radio" name="pagador_tipo" value="${t}" ${(c0?.pagador && c0.pagador !== PROPRIO ? i === 1 : i === 0) ? "checked" : ""}>${t}</label>`).join("")}</div></div>` },
+      { name: "pagador", label: "Nome de quem pagou", ph: "Ex.: Maria Souza (mãe)" },
+    ],
+    onSave: (f) => criarOS(o, total, ent, parcelas, f.pagador_tipo === "Outra pessoa" ? (f.pagador || "").trim() : PROPRIO, (f.nome_completo || "").trim()),
+  });
+  const form = $("#modal-root form");
+  const inpPag = form.elements.pagador, campo = inpPag.closest(".field");
+  const sync = () => {
+    const outra = form.querySelector("[name=pagador_tipo]:checked")?.value === "Outra pessoa";
+    campo.hidden = !outra;
+    form.querySelectorAll(".pg-tipo .chip").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
+    if (outra && document.activeElement?.name === "pagador_tipo") inpPag.focus();
+  };
+  form.querySelectorAll("[name=pagador_tipo]").forEach((r) => (r.onchange = sync));
+  sync();
+  setTimeout(() => form.elements.nome_completo.focus(), 40);
+}
+const PROPRIO = "O próprio aluno";
+async function criarOS(o, total, ent, parcelas, pagador, nomeCompleto) {
   try {
     const os = await DB.save("ordens", {
       numero: nextNum("ordens", "OS", 1000), cliente: o.cliente, telefone: o.telefone, servico: tituloOrc(o), instituicao: contatoDaOS(o)?.instituicao || o.instituicao || "", curso: contatoDaOS(o)?.curso || o.curso || "",
       responsavel: o.responsavel || S.user.nome, data_fechamento: todayISO(), prazo: o.prazo_entrega || addDays(todayISO(), 15), status: "Aguardando pagamento de entrada",
-      valor: total, obs: [taxaUrg(o) ? `⚡ URGENTE: ${urgCond(o)?.nome || "taxa de urgência"} (+${o.urgencia.pct}%)` : "", itensOf(o).map(itemLabel).join("\n"), linhas(o.inclusos ?? o.escopo).map((l) => "• " + l).join("\n")].filter(Boolean).join("\n\n"), orcamento_id: o.id,
+      nome_completo: nomeCompleto, pagador, valor: total, obs: [taxaUrg(o) ? `⚡ URGENTE: ${urgCond(o)?.nome || "taxa de urgência"} (+${o.urgencia.pct}%)` : "", itensOf(o).map(itemLabel).join("\n"), linhas(o.inclusos ?? o.escopo).map((l) => "• " + l).join("\n")].filter(Boolean).join("\n\n"), orcamento_id: o.id,
     });
     for (const p of parcelas) {
       await DB.save("pagamentos", { cliente: o.cliente, telefone: o.telefone, valor: p.valor, vencimento: p.vencimento, descricao: `${os.numero} · ${p.d}`, ordem_id: os.id, forma: "PIX" });
     }
     await DB.save("orcamentos", { ...o, status: "Aceito", aceito_em: todayISO(), motivo_perda: "", perda_detalhe: "" });
     const c = T("contatos").find((x) => x.id === o.contato_id || x.nome === o.cliente);
-    if (c) await DB.save("contatos", { ...c, status: "Fechado", proximo_retorno: "", ultima_interacao: todayISO(), historico: [{ data: new Date().toISOString(), nota: `Orçamento ${o.numero} aceito (${money(total)}).`, por: S.user.nome }, ...(c.historico || [])] });
-    toast(`${o.numero} aceito! ${os.numero} criada na Produção e parcelas no Financeiro.`);
-    render();
-  } catch (err) { toast(err.message, "err"); }
+    if (c) await DB.save("contatos", { ...c, ...(nomeCompleto ? { nome_completo: nomeCompleto } : {}), ...(pagador ? { pagador } : {}), status: "Fechado", proximo_retorno: "", ultima_interacao: todayISO(), historico: [{ data: new Date().toISOString(), nota: `Orçamento ${o.numero} aceito (${money(total)}).`, por: S.user.nome }, ...(c.historico || [])] });
+    setTimeout(() => toast(`${o.numero} aceito! ${os.numero} criada na Produção e parcelas no Financeiro.`), 50);
+  } catch (err) { throw err; }
 }
 function osModal(o = {}) {
   const novo = !o.id;
@@ -3303,6 +3340,7 @@ const ACT = {
   "limpar-filtros": () => { Object.assign(S.f, { prodEtapa: "abertas", prodResp: "", prodServ: "", prodPrazo: "", prodPag: "" }); S.q.producao = ""; render(); },
   menu: () => document.body.classList.toggle("nav-open"),
   "novo-contato": () => contatoModal(),
+  "cli-pend": () => { S.cliPend = !S.cliPend; render(); },
   "edit-contato": (d) => contatoModal(DB.get("contatos", d.id)),
   interacao: (d) => interacaoModal(d.id),
   "add-inter": (d) => interacaoModal(d.id, true),
