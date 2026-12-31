@@ -973,3 +973,8 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .cell-main .nm-full, .cell-main .nm-pend { display: block; color: var(--text); font-size: 12.5px; }
 .pill.sm { font-size: 11px; padding: 1px 7px; }
 .grid-form > div.full { grid-column: 1 / -1; }
+.stack-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.stack-col > .card { margin: 0; }
+.fat-chart .pc-bar i { background: #1e8e4f; }
+.fat-chart .pc-col.atual .pc-bar i { background: #157a42; }
+.fat-chart .pc-n { font-size: 11px; white-space: nowrap; }

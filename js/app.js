@@ -1922,7 +1922,12 @@ PAGES.fingeral = () => {
   else for (let m = per.de.slice(0, 7); m <= per.ate.slice(0, 7); m = addMes(m, 1)) chaves.push(m);
   const barras = chaves.map((k) => { const os = D.fechados.filter((o) => fechamentoOS(o).startsWith(k)); return { k, n: os.length, v: sum(os, (o) => o.valor) }; });
   const maxV = Math.max(1, ...barras.map((b) => b.v));
-  const rotulo = (k) => porDia ? String(Number(k.slice(8))) : mesCurto(k);
+  const umAno = chaves[0]?.slice(0, 4) === chaves[chaves.length - 1]?.slice(0, 4);
+  const rotulo = (k) => porDia ? String(Number(k.slice(8))) : umAno ? mesCurto(k).split("/")[0] : mesCurto(k);
+  const fatB = chaves.map((k) => { const ps = D.recebidos.filter((p) => (p.pago_em || "").startsWith(k)); return { k, v: sum(ps, (p) => p.valor) }; });
+  const maxF = Math.max(1, ...fatB.map((b) => b.v));
+  const curto = (v) => (!v ? "" : v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(".", ",")} mil` : String(Math.round(v)));
+  const fatMeses = fatB.filter((b) => b.v).length;
   return `
   <div class="page-head"><div><h2>Visão geral do financeiro</h2><p>Avisos de vencimento, pedidos fechados e recebimentos do período escolhido.</p></div>
     <button class="btn btn-primary" data-act="fin-xlsx">${ic("down")}Gerar planilha Excel</button></div>
@@ -1963,13 +1968,18 @@ PAGES.fingeral = () => {
           <div class="af-acts"><button class="icon-btn" data-act="pagar-desp" data-id="${d.id}" title="Marcar como paga">${ic("check")}</button></div>
         </div>`).join("")}</div>` : '<p class="muted small af-vazio">Nenhuma conta a pagar nos próximos 7 dias.</p>'}
     </div>
+    <div class="stack-col">
+    <div class="card">
+      <div class="card-head"><h3>Faturamento ${porDia ? "por dia" : "mensal"}</h3><span class="muted small">recebido ${money(recebido)}${!porDia && fatMeses > 1 ? ` · média ${money(recebido / fatMeses)} por mês` : ""}</span></div>
+      ${recebido ? `<div class="pchart fat-chart ${porDia && chaves.length > 20 ? "dense" : ""}">${fatB.map((b) => `<div class="pc-col ${b.k === hoje || b.k === hoje.slice(0, 7) ? "atual" : ""}" title="${porDia ? fmtDateFull(b.k) : mesLabel(b.k)}: ${money(b.v)}">
+          <span class="pc-n">${porDia ? "" : curto(b.v)}</span><div class="pc-bar"><i style="height:${(b.v / maxF) * 100}%"></i></div><span class="pc-l">${rotulo(b.k)}</span></div>`).join("")}</div>` : empty("Nenhum recebimento neste período.")}
+    </div>
     <div class="card">
       <div class="card-head"><h3>Pedidos fechados ${porDia ? "por dia" : "por mês"}</h3><span class="muted small">${D.fechados.length} pedido(s) · ${money(sum(D.fechados, (o) => o.valor))}</span></div>
       ${D.fechados.length ? `<div class="pchart ${porDia && chaves.length > 20 ? "dense" : ""}">${barras.map((b) => `<div class="pc-col ${b.k === hoje || b.k === hoje.slice(0, 7) ? "atual" : ""}" title="${porDia ? fmtDateFull(b.k) : mesLabel(b.k)}: ${b.n} pedido(s) · ${money(b.v)}">
-          <span class="pc-n">${b.n || ""}</span><div class="pc-bar"><i style="height:${(b.v / maxV) * 100}%"></i></div><span class="pc-l">${rotulo(b.k)}</span></div>`).join("")}</div>
-        <div class="table-wrap"><table class="tbl mini"><thead><tr><th>Fechamento</th><th>Pedido</th><th>Serviço</th><th class="r">Valor</th></tr></thead>
-        <tbody>${D.fechados.slice().reverse().slice(0, 8).map((o) => `<tr data-act="edit-os" data-id="${o.id}"><td class="nowrap">${fmtDate(fechamentoOS(o))}</td><td><b>${esc(o.cliente)}</b> <span class="muted small">${esc(o.numero || "")}</span></td><td>${esc(o.servico || "")}</td><td class="r"><b>${money(o.valor)}</b></td></tr>`).join("")}</tbody></table></div>`
+          <span class="pc-n">${b.n || ""}</span><div class="pc-bar"><i style="height:${(b.v / maxV) * 100}%"></i></div><span class="pc-l">${rotulo(b.k)}</span></div>`).join("")}</div>`
         : empty("Nenhum pedido fechado neste período.")}
+    </div>
     </div>
   </div>`;
 };
