@@ -2463,7 +2463,7 @@ const resTraf = (d) => {
 };
 const outrosRes = (d, k) => TRAF_RES.filter(([x]) => x !== k && nTraf(d, x)).map(([x, , s1, s2]) => `${nTraf(d, x)} ${nTraf(d, x) === 1 ? s1 : s2}`).join(" · ");
 const cpmTraf = (d) => (nTraf(d, "alcance") ? ((Number(d.valor) || 0) / nTraf(d, "alcance")) * 1000 : null);
-const trafRodando = (d) => !d.fim || d.fim >= todayISO();
+const trafRodando = (d) => !d.fim || d.fim > todayISO();
 function trafModal(d = {}) {
   const novo = !d.id;
   formModal({
@@ -2601,6 +2601,12 @@ PAGES.trafego = () => {
   const nomeP = (d) => `<b>${esc(d.descricao)}</b>`;
   const pctDif = (a, b) => Math.round(Math.abs(1 - a / b) * 100);
   const ins = [];
+  const rankMsg = camps.filter((d) => nTraf(d, "mensagens") && Number(d.valor) && resTraf(d)?.k === "mensagens").map((d) => ({ d, c: d.valor / d.mensagens })).sort((a, b) => a.c - b.c);
+  const medMsg = rankMsg.length ? sum(rankMsg, (x) => x.d.valor) / sum(rankMsg, (x) => x.d.mensagens) : null;
+  if (rankMsg.length) { const m = rankMsg[0]; ins.push(["ok", `Menor custo por conversa: ${nomeP(m.d)}, ${money(m.c)} por conversa${rankMsg.length > 1 && medMsg ? ` (${pctDif(m.c, medMsg)}% abaixo da média de ${money(medMsg)})` : ""}.`]); }
+  if (rankMsg.length > 1) { const p = rankMsg[rankMsg.length - 1]; ins.push(["late", `Mais caro por conversa: ${nomeP(p.d)}, ${money(p.c)} por conversa${medMsg && p.c > medMsg ? ` (${Math.round(p.c / medMsg * 10) / 10 >= 2 ? `${String(Math.round(p.c / medMsg * 10) / 10).replace(".", ",")} vezes a média` : `${pctDif(p.c, medMsg)}% acima da média`})` : ""}.`]); }
+  const semRes = camps.filter((d) => Number(d.valor) && !TRAF_RES.some(([k]) => nTraf(d, k)) && !trafRodando(d));
+  if (semRes.length) ins.push(["late", `${semRes.length === 1 ? `${nomeP(semRes[0])} gastou ${money(semRes[0].valor)} e não trouxe resultado registrado` : `${semRes.length} campanhas gastaram ${money(sum(semRes, (d) => d.valor))} sem resultado registrado (${semRes.map((d) => nomeP(d)).join(", ")})`}.`]);
   if (rankSeg.length) { const m = rankSeg[0]; ins.push(["ok", `Menor custo por seguidor: ${nomeP(m.d)}, ${money(m.c)} por seguidor${rankSeg.length > 1 && medSeg ? ` (${pctDif(m.c, medSeg)}% abaixo da média de ${money(medSeg)})` : ""}.`]); }
   if (rankSeg.length > 1) { const p = rankSeg[rankSeg.length - 1]; ins.push(["late", `Mais caro por seguidor: ${nomeP(p.d)}, ${money(p.c)} por seguidor${medSeg && p.c > medSeg ? ` (${pctDif(p.c, medSeg)}% acima da média)` : ""}.`]); }
   if (conv.length > 1) ins.push(["ok", `Quem mais transformou alcance em seguidor: ${nomeP(conv[0].d)}, ${conv[0].porMil.toFixed(1).replace(".", ",")} seguidores a cada mil pessoas alcançadas.`]);
@@ -2608,7 +2614,6 @@ PAGES.trafego = () => {
   const maior = camps.slice().sort((a, b) => (b.valor || 0) - (a.valor || 0))[0];
   if (camps.length > 2 && maior && inv && maior.valor / inv >= 0.4) { const r = resTraf(maior); ins.push(["", `${nomeP(maior)} levou ${Math.round((maior.valor / inv) * 100)}% do investimento${r ? ` e trouxe ${r.txt} (${money(r.custo)} por ${r.un})` : ""}${medSeg && nTraf(maior, "seguidores") && maior.valor / maior.seguidores > medSeg ? ": gastar mais nele não baixou o custo por seguidor" : ""}.`]); }
   if (seg && !msgs && !cli) ins.push(["late", "Os anúncios trouxeram seguidores, mas nenhuma conversa ou cliente foi registrado ainda. Anote as mensagens que chegarem por causa deles para medir o retorno em vendas."]);
-  else if (seg && msgs) ins.push(["", `Para cada conversa vieram ${Math.round(seg / msgs)} seguidores. Custo por conversa: ${div(invCom("mensagens"), msgs)}.`]);
   const rodando = camps.filter(trafRodando).length;
   if (rodando) ins.push(["", `${rodando} campanha${rodando > 1 ? "s ainda estão" : " ainda está"} rodando: os números podem mudar até o fim.`]);
   const melhorId = rankSeg.length > 1 ? rankSeg[0].d.id : null;
