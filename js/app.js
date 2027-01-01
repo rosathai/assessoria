@@ -1897,6 +1897,8 @@ function dadosFin(per) {
   const varTot = sum(varPagas, (d) => d.valor) + sum(varAbertas, (d) => d.valor);
   return { pags, ordens, fechados, recebidos, aVencer, atrasados, emAberto, desp, despPagas, despAbertas, trafego, fixPagas, varPagas, fixAbertas, varAbertas, fixTot, varTot };
 }
+const cfgSis = () => T("equipe").find((r) => r.id === "config") || null;
+const metaFat = (ano) => Number(cfgSis()?.metas?.[ano]) || 0;
 PAGES.fingeral = () => {
   const per = periodoFin();
   const D = dadosFin(per);
@@ -1928,6 +1930,17 @@ PAGES.fingeral = () => {
   const maxF = Math.max(1, ...fatB.map((b) => b.v));
   const curto = (v) => (!v ? "" : v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(".", ",")} mil` : String(Math.round(v)));
   const fatMeses = fatB.filter((b) => b.v).length;
+  const anoV = per.de.slice(0, 4), meta = !porDia && umAno && per.ate.slice(0, 4) === anoV ? metaFat(anoV) : 0;
+  const metaM = meta / 12;
+  const maxFM = Math.max(maxF, metaM * 1.08);
+  let metaTxt = "";
+  if (meta) {
+    const feito = sum(T("pagamentos").filter((p) => (p.pago_em || "").startsWith(anoV)), (p) => p.valor);
+    const falta = Math.max(0, meta - feito);
+    const mesAtual = hoje.slice(0, 4) === anoV ? Number(hoje.slice(5, 7)) : hoje.slice(0, 4) < anoV ? 1 : 13;
+    const restam = 13 - mesAtual;
+    metaTxt = `<div class="meta-fat"><span>Meta ${anoV}: <b>${money(meta)}</b> (${money(metaM)}/mês)</span><span><b>${Math.min(100, Math.round((feito / meta) * 100))}%</b> atingido · ${money(feito)}</span>${falta ? `<span>Faltam <b>${money(falta)}</b>${restam > 1 ? ` · <b>${money(falta / restam)}</b> por mês nos ${restam} meses que restam` : restam === 1 ? " no último mês do ano" : ""}</span>` : `<span class="ok">Meta batida!</span>`}</div>`;
+  }
   return `
   <div class="page-head"><div><h2>Visão geral do financeiro</h2><p>Avisos de vencimento, pedidos fechados e recebimentos do período escolhido.</p></div>
     <button class="btn btn-primary" data-act="fin-xlsx">${ic("down")}Gerar planilha Excel</button></div>
@@ -1970,9 +1983,10 @@ PAGES.fingeral = () => {
     </div>
     <div class="stack-col">
     <div class="card">
-      <div class="card-head"><h3>Faturamento ${porDia ? "por dia" : "mensal"}</h3><span class="muted small">recebido ${money(recebido)}${!porDia && fatMeses > 1 ? ` · média ${money(recebido / fatMeses)} por mês` : ""}</span></div>
-      ${recebido ? `<div class="pchart fat-chart ${porDia && chaves.length > 20 ? "dense" : ""}">${fatB.map((b) => `<div class="pc-col ${b.k === hoje || b.k === hoje.slice(0, 7) ? "atual" : ""}" title="${porDia ? fmtDateFull(b.k) : mesLabel(b.k)}: ${money(b.v)}">
-          <span class="pc-n">${porDia ? "" : curto(b.v)}</span><div class="pc-bar"><i style="height:${(b.v / maxF) * 100}%"></i></div><span class="pc-l">${rotulo(b.k)}</span></div>`).join("")}</div>` : empty("Nenhum recebimento neste período.")}
+      <div class="card-head"><h3>Faturamento ${porDia ? "por dia" : "mensal"}</h3><span class="muted small">recebido ${money(recebido)}${!porDia && fatMeses > 1 ? ` · média ${money(recebido / fatMeses)} por mês` : ""}${!porDia && umAno ? ` · <button class="link-btn" data-act="meta-fat" data-ano="${anoV}">${meta ? "alterar meta" : "definir meta"}</button>` : ""}</span></div>
+      ${metaTxt}
+      ${recebido || meta ? `<div class="pchart fat-chart ${porDia && chaves.length > 20 ? "dense" : ""}">${fatB.map((b) => `<div class="pc-col ${b.k === hoje || b.k === hoje.slice(0, 7) ? "atual" : ""} ${metaM && b.v >= metaM ? "bateu" : ""}" title="${porDia ? fmtDateFull(b.k) : mesLabel(b.k)}: ${money(b.v)}${metaM ? ` · meta ${money(metaM)}` : ""}">
+          <span class="pc-n">${porDia ? "" : curto(b.v)}</span><div class="pc-bar"><i style="height:${(b.v / maxFM) * 100}%"></i>${metaM ? `<b class="meta-ln" style="bottom:${(metaM / maxFM) * 100}%"></b>` : ""}</div><span class="pc-l">${rotulo(b.k)}</span></div>`).join("")}</div>${metaM ? '<p class="muted small meta-leg"><i></i>linha tracejada = meta do mês</p>' : ""}` : empty("Nenhum recebimento neste período.")}
     </div>
     <div class="card">
       <div class="card-head"><h3>Pedidos fechados ${porDia ? "por dia" : "por mês"}</h3><span class="muted small">${D.fechados.length} pedido(s) · ${money(sum(D.fechados, (o) => o.valor))}</span></div>
@@ -3356,6 +3370,15 @@ const ACT = {
   menu: () => document.body.classList.toggle("nav-open"),
   "novo-contato": () => contatoModal(),
   "cli-pend": () => { S.cliPend = !S.cliPend; render(); },
+  "meta-fat": async (d) => {
+    const ano = d.ano, atual = metaFat(ano);
+    const r = prompt(`Meta de faturamento de ${ano} (R$). Deixe em branco para tirar a meta.`, atual ? String(atual).replace(".", ",") : "");
+    if (r === null) return;
+    const v = Number(r.replace(/[^\d,]/g, "").replace(",", ".")) || 0;
+    const c = cfgSis() || { id: "config", tipo: "config" };
+    await DB.save("equipe", { ...c, metas: { ...(c.metas || {}), [ano]: v || undefined } });
+    render(); toast(v ? `Meta de ${ano}: ${money(v)}` : "Meta removida");
+  },
   "edit-contato": (d) => contatoModal(DB.get("contatos", d.id)),
   interacao: (d) => interacaoModal(d.id),
   "add-inter": (d) => interacaoModal(d.id, true),

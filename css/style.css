@@ -978,3 +978,12 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .fat-chart .pc-bar i { background: #1e8e4f; }
 .fat-chart .pc-col.atual .pc-bar i { background: #157a42; }
 .fat-chart .pc-n { font-size: 11px; white-space: nowrap; }
+.pc-bar { position: relative; }
+.meta-ln { position: absolute; left: 0; right: 0; border-top: 2px dashed #b26a00; height: 0; }
+.fat-chart .pc-col.bateu .pc-bar i { background: #157a42; }
+.fat-chart .pc-col:not(.bateu) .pc-bar i { background: #5fb98a; }
+.meta-fat { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); background: var(--bg); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+.meta-fat b { color: var(--text); }
+.meta-fat .ok { color: #1e8e4f; font-weight: 600; }
+.meta-leg { display: flex; align-items: center; gap: 6px; margin: -4px 0 0; }
+.meta-leg i { display: inline-block; width: 18px; border-top: 2px dashed #b26a00; }
