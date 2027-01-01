@@ -1897,7 +1897,7 @@ function dadosFin(per) {
   const varTot = sum(varPagas, (d) => d.valor) + sum(varAbertas, (d) => d.valor);
   return { pags, ordens, fechados, recebidos, aVencer, atrasados, emAberto, desp, despPagas, despAbertas, trafego, fixPagas, varPagas, fixAbertas, varAbertas, fixTot, varTot };
 }
-const cfgSis = () => T("equipe").find((r) => r.id === "config") || null;
+const cfgSis = () => T("equipe").find((r) => r.tipo === "config") || null;
 const metaFat = (ano) => Number(cfgSis()?.metas?.[ano]) || 0;
 PAGES.fingeral = () => {
   const per = periodoFin();
@@ -3375,7 +3375,7 @@ const ACT = {
     const r = prompt(`Meta de faturamento de ${ano} (R$). Deixe em branco para tirar a meta.`, atual ? String(atual).replace(".", ",") : "");
     if (r === null) return;
     const v = Number(r.replace(/[^\d,]/g, "").replace(",", ".")) || 0;
-    const c = cfgSis() || { id: "config", tipo: "config" };
+    const c = cfgSis() || { tipo: "config" };
     await DB.save("equipe", { ...c, metas: { ...(c.metas || {}), [ano]: v || undefined } });
     render(); toast(v ? `Meta de ${ano}: ${money(v)}` : "Meta removida");
   },
