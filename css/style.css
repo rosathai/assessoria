@@ -987,3 +987,7 @@ input[readonly] { background: var(--bg); color: var(--text); }
 .meta-fat .ok { color: #1e8e4f; font-weight: 600; }
 .meta-leg { display: flex; align-items: center; gap: 6px; margin: -4px 0 0; }
 .meta-leg i { display: inline-block; width: 18px; border-top: 2px dashed #b26a00; }
+
+/* investimentos futuros */
+.inv-prog { display: grid; gap: 4px; min-width: 110px; }
+.inv-prog .fb { height: 8px; }

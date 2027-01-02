@@ -323,6 +323,7 @@ const NAV = [
     { id: "recebimentos", label: "Recebimentos" },
     { id: "pagar", label: "Contas a pagar" },
     { id: "trafego", label: "Tráfego pago" },
+    { id: "investimentos", label: "Investimentos futuros" },
     { id: "fluxo", label: "Fluxo de caixa" },
   ] },
   { group: "cadastros", label: "Cadastros", icon: "inbox", items: [
@@ -2606,6 +2607,124 @@ PAGES.pagar = () => {
   </div>`;
 };
 
+/* ----- Financeiro: investimentos futuros (guardados na tabela equipe com tipo "investimento") ----- */
+const INV_CATS = ["Equipamento", "Software e ferramentas", "Curso e capacitação", "Marketing e marca", "Estrutura e mobiliário", "Outros"];
+const INV_PRIOR = ["Alta", "Média", "Baixa"];
+const INV_ST = ["Planejado", "Juntando dinheiro", "Comprado", "Desistimos"];
+const invs = () => T("equipe").filter((r) => r.tipo === "investimento");
+const invAberto = (i) => !["Comprado", "Desistimos"].includes(i.status);
+const invCatDesp = (i) => (i.categoria === "Software e ferramentas" ? "Serviços e ferramentas" : i.categoria === "Marketing e marca" ? "Outros" : "Material e estrutura");
+const mesISO = (m) => (m && m.length === 7 ? `${m}-01` : m || "");
+PAGES.investimentos = () => {
+  const todos = invs();
+  const abertos = todos.filter(invAberto);
+  const comprados = todos.filter((i) => i.status === "Comprado");
+  const tab = S.tabs.investimentos || "abertos";
+  const ordPrior = (i) => INV_PRIOR.indexOf(i.prioridade || "Média");
+  const list = (tab === "abertos" ? abertos : tab === "Comprado" ? comprados : todos)
+    .filter((i) => match(i, "inv", ["titulo", "categoria", "obs"]))
+    .sort((a, b) => tab === "Comprado" ? (b.comprado_em || "").localeCompare(a.comprado_em || "") : (mesISO(a.previsao) || "9").localeCompare(mesISO(b.previsao) || "9") || ordPrior(a) - ordPrior(b));
+  const totAb = sum(abertos, (i) => i.valor);
+  const guard = sum(abertos, (i) => Math.min(Number(i.guardado) || 0, Number(i.valor) || 0));
+  const lim = addDays(todayISO(), 92);
+  const prox = abertos.filter((i) => i.previsao && mesISO(i.previsao) <= lim);
+  const ano = todayISO().slice(0, 4);
+  const compAno = comprados.filter((i) => (i.comprado_em || "").startsWith(ano));
+  const prevTxt = (i) => {
+    if (!i.previsao) return '<span class="muted">sem data</span>';
+    const d = mesISO(i.previsao), dias = diffDays(d);
+    return `${i.previsao.length === 7 ? mesCurto(i.previsao) : fmtDate(i.previsao)}${invAberto(i) && dias < 0 ? ' <span class="pill pill-red sm">passou</span>' : ""}`;
+  };
+  const priorPill = (p) => `<span class="pill sm pill-${p === "Alta" ? "red" : p === "Baixa" ? "gray" : "amber"}">${esc(p || "Média")}</span>`;
+  const stPill = (s) => `<span class="pill pill-${s === "Comprado" ? "green" : s === "Desistimos" ? "gray" : s === "Juntando dinheiro" ? "violet" : "amber"}">${esc(s || "Planejado")}</span>`;
+  const porCat = INV_CATS.map((c) => [c, sum(abertos.filter((i) => (i.categoria || "Outros") === c), (i) => i.valor)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  return `
+  <div class="page-head"><div><h2>Investimentos futuros</h2><p>O que a assessoria pretende comprar: equipamentos, ferramentas e cursos. Planeje o valor e o mês, acompanhe quanto já foi guardado e, quando comprar, lance direto em Contas a pagar.</p></div>
+    <button class="btn btn-primary" data-act="novo-inv">${ic("plus")}Novo investimento</button></div>
+  <section class="kpis">
+    ${kpi("up", "Planejado", money(totAb), "violet", `${abertos.length} item(ns) em aberto`)}
+    ${kpi("money", "Já guardado", money(guard), "green", totAb ? `${Math.round((guard / totAb) * 100)}% do planejado · faltam ${money(totAb - guard)}` : "nada planejado")}
+    ${kpi("clock", "Próximos 3 meses", money(sum(prox, (i) => i.valor)), "amber", `${prox.length} item(ns) previsto(s)`)}
+    ${kpi("check", `Comprado em ${ano}`, money(sum(compAno, (i) => i.valor_pago || i.valor)), "teal", `${compAno.length} item(ns)`)}
+  </section>
+  <div class="orc-grid">
+    <div class="card">
+      ${tabs("investimentos", [["abertos", "Planejados", abertos.length], ["Comprado", "Comprados", comprados.length], ["todos", "Todos", todos.length]], tab)}
+      <div class="toolbar">${searchBox("inv", "Buscar item…")}</div>
+      ${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Previsão</th><th>Item</th><th>Prioridade</th><th class="r">Valor</th><th>Guardado</th><th>Status</th><th class="r">Ações</th></tr></thead>
+      <tbody>${list.map((i) => { const v = Number(i.valor) || 0, g = Math.min(Number(i.guardado) || 0, v), pc = v ? Math.round((g / v) * 100) : 0; return `<tr data-act="edit-inv" data-id="${i.id}">
+        <td class="nowrap">${i.status === "Comprado" ? fmtDate(i.comprado_em) : prevTxt(i)}</td>
+        <td><div class="cell-main"><b>${esc(i.titulo)}</b><span>${esc([i.categoria, i.forma ? `${i.forma}${Number(i.parcelas) > 1 ? ` em ${i.parcelas}x de ${money(v / i.parcelas)}` : ""}` : ""].filter(Boolean).join(" · "))}${i.link ? ` · <a href="${esc(i.link)}" target="_blank" rel="noopener" data-stop>ver produto</a>` : ""}</span></div></td>
+        <td>${priorPill(i.prioridade)}</td>
+        <td class="r nowrap"><b>${money(i.status === "Comprado" ? i.valor_pago || v : v)}</b>${i.status === "Comprado" && i.valor_pago && i.valor_pago !== v ? `<span class="muted small d-blk">previsto ${money(v)}</span>` : ""}</td>
+        <td>${i.status === "Comprado" ? '<span class="muted small">—</span>' : `<div class="inv-prog"><div class="fb"><i class="g" style="width:${pc}%"></i></div><span class="muted small nowrap">${money(g)} · ${pc}%</span></div>`}</td>
+        <td>${stPill(i.status)}</td>
+        <td class="r nowrap">${invAberto(i) ? `<button class="btn btn-ghost sm ok" data-act="comprar-inv" data-id="${i.id}">${ic("check")}Comprei</button>` : ""}</td>
+      </tr>`; }).join("")}</tbody></table></div>` : empty(tab === "Comprado" ? "Nada comprado ainda." : "Nenhum investimento planejado. Clique em “Novo investimento”.")}
+    </div>
+    <div class="card"><div class="card-head"><h3>Planejado por categoria</h3></div>
+      ${porCat.length ? barrasLista(porCat) : '<p class="muted small">Sem itens em aberto.</p>'}
+      <p class="muted small">Ao marcar “Comprei”, o valor vira conta em Contas a pagar (à vista ou parcelado) e passa a contar nas despesas.</p>
+    </div>
+  </div>`;
+};
+function invModal(i = {}) {
+  const novo = !i.id;
+  formModal({
+    title: novo ? "Novo investimento futuro" : "Editar investimento",
+    fields: [
+      { name: "titulo", label: "O que vamos comprar", required: true, full: true, ph: "Ex.: Notebook, curso, cadeira…" },
+      { name: "categoria", label: "Categoria", type: "select", options: INV_CATS },
+      { name: "prioridade", label: "Prioridade", type: "select", options: INV_PRIOR },
+      { name: "valor", label: "Valor estimado (R$)", type: "number", required: true },
+      { name: "previsao", label: "Previsão de compra (mês)", type: "month" },
+      { name: "forma", label: "Como pretende pagar", type: "select", options: FORMAS },
+      { name: "parcelas", label: "Parcelas (1 = à vista)", type: "number" },
+      { name: "guardado", label: "Já guardado para isso (R$)", type: "number" },
+      { name: "status", label: "Status", type: "select", options: INV_ST },
+      { name: "link", label: "Link do produto (opcional)", full: true, ph: "https://…" },
+      { name: "obs", label: "Observação", type: "textarea", full: true, rows: 2 },
+    ],
+    data: novo ? { categoria: "Equipamento", prioridade: "Média", forma: "PIX", parcelas: 1, status: "Planejado", ...i } : i,
+    extra: '<p class="muted small">Atualize o “já guardado” conforme for separando o dinheiro. Quando comprar, use o botão “Comprei” para lançar em Contas a pagar.</p>',
+    onSave: async (x) => DB.save("equipe", { ...x, tipo: "investimento", parcelas: Number(x.parcelas) || 1 }),
+    onDelete: novo ? null : () => DB.remove("equipe", i.id),
+  });
+}
+function comprarInv(id) {
+  const i = DB.get("equipe", id);
+  if (!i) return;
+  const addMes = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); const a = new Date(y, m - 1 + n, 1); const ult = new Date(a.getFullYear(), a.getMonth() + 1, 0).getDate(); return `${a.getFullYear()}-${String(a.getMonth() + 1).padStart(2, "0")}-${String(Math.min(d, ult)).padStart(2, "0")}`; };
+  formModal({
+    title: `Comprei · ${esc(i.titulo)}`,
+    fields: [
+      { name: "valor_pago", label: "Valor total pago (R$)", type: "number", required: true },
+      { name: "comprado_em", label: "Data da compra", type: "date", required: true },
+      { name: "forma", label: "Forma de pagamento", type: "select", options: FORMAS },
+      { name: "parcelas", label: "Parcelas (1 = à vista)", type: "number" },
+      { name: "venc1", label: "Vencimento da 1ª parcela", type: "date", show: "parc" },
+      { name: "fornecedor", label: "Onde comprou", ph: "Ex.: Kabum, Mercado Livre…" },
+    ],
+    data: { valor_pago: i.valor, comprado_em: todayISO(), forma: i.forma || "PIX", parcelas: i.parcelas || 1, venc1: addMes(todayISO(), 1) },
+    saveLabel: "Lançar em Contas a pagar",
+    extra: '<p class="muted small">À vista: entra como conta já paga na data da compra. Parcelado: cria uma conta por parcela, a vencer todo mês a partir do 1º vencimento (marque cada uma como paga quando a fatura vencer).</p>',
+    onSave: async (x) => {
+      const n = Math.max(1, Math.round(Number(x.parcelas) || 1)), tot = Number(x.valor_pago) || 0;
+      const base = { categoria: invCatDesp(i), fornecedor: x.fornecedor || "", forma: x.forma, recorrencia: "Não repete", investimento_id: i.id };
+      if (n === 1) await DB.save("despesas", { ...base, descricao: i.titulo, valor: tot, vencimento: x.comprado_em, pago_em: x.comprado_em });
+      else {
+        const p = Math.round((tot / n) * 100) / 100;
+        for (let k = 0; k < n; k++) await DB.save("despesas", { ...base, descricao: `${i.titulo} (${k + 1}/${n})`, valor: k === n - 1 ? Math.round((tot - p * (n - 1)) * 100) / 100 : p, vencimento: addMes(x.venc1 || x.comprado_em, k), pago_em: "" });
+      }
+      await DB.save("equipe", { ...i, status: "Comprado", valor_pago: tot, comprado_em: x.comprado_em, forma: x.forma, parcelas: n });
+      setTimeout(() => toast(n === 1 ? "Compra lançada em Contas a pagar" : `${n} parcelas lançadas em Contas a pagar`), 50);
+    },
+  });
+  const f = $("#modal-root form");
+  const sync = () => { const w = f.querySelector('[data-show="parc"]'); if (w) w.style.display = Number(f.elements.parcelas.value) > 1 ? "" : "none"; };
+  f.elements.parcelas.addEventListener("input", sync); sync();
+}
+
 /* ----- Financeiro: tráfego pago ----- */
 PAGES.trafego = () => {
   const per = periodoFin();
@@ -3441,6 +3560,9 @@ const ACT = {
   "novo-traf": () => trafModal(),
   "edit-desp": (d) => despModal(DB.get("despesas", d.id)),
   "pagar-desp": (d) => pagarDespesa(d.id),
+  "novo-inv": () => invModal(),
+  "edit-inv": (d) => invModal(DB.get("equipe", d.id)),
+  "comprar-inv": (d) => comprarInv(d.id),
   "novo-servico": () => servicoModal(),
   "edit-servico": (d) => servicoModal(DB.get("servicos", d.id)),
   "dup-servico": (d) => { const sv = DB.get("servicos", d.id); servicoModal({ ...sv, id: undefined, created_at: undefined, nome: sv.nome + " (cópia)" }, true); },
